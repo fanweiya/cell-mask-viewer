@@ -3,8 +3,9 @@ module cellmaskviewer
 go 1.27.3
 
 require (
-	github.com/egoist/mygo v0.9.0
+	github.com/egoist/mygo v0.10.0
 	github.com/google/tiff v0.0.0-20161109161721-4b31f3041d9a
+	github.com/josexy/nuxt-ui-go v0.2.0
 )
 
 require (

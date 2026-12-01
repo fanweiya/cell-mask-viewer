@@ -18,12 +18,14 @@ import (
 	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
+	"github.com/josexy/nuxt-ui-go/icons/lucide"
+	nui "github.com/josexy/nuxt-ui-go/ui"
 )
 
 //go:embed icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.5"
+const appVersion = "0.1.6"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -39,6 +41,8 @@ type ViewerConfigData struct {
 type ViewerApp struct {
 	win               *mygo.Window
 	tray              *mygo.Tray
+	nuiConfig         nui.AppConfig
+	modeSelect        nui.SelectState[RenderMode]
 	maskPath          string
 	lastDir           string
 	seedHistory       []uint32
@@ -222,6 +226,9 @@ func (app *ViewerApp) selectPrevCell() {
 
 func (app *ViewerApp) refreshRender() {
 	if app.instMap == nil {
+		if app.win != nil {
+			app.win.Invalidate()
+		}
 		return
 	}
 	opts := RenderOptions{
@@ -719,6 +726,7 @@ func (app *ViewerApp) fitWindow() {
 }
 
 func (app *ViewerApp) view(c *ui.Context) {
+	theme := nui.App(c, app.nuiConfig)
 	ui.Column(c).Fill().Children(func() {
 		// Global Keyboard Shortcuts
 		if c.Shortcut(ui.Ctrl, ui.KeyO) {
@@ -752,100 +760,104 @@ func (app *ViewerApp) view(c *ui.Context) {
 			}
 		}
 
-		// Control toolbar: Functionally prioritized single row with automatic overflow menu
+		// 工具栏按功能顺序排列，并在窄窗口时显示溢出菜单
 		ui.Toolbar(c, func() {
-			// P0: Core Operations
-			if ui.Button(c, "📂 打开").Tooltip("打开图像或掩码文件 (Ctrl+O)").Clicked() {
+			app.toolbarButton(c, theme, "open", "打开", "打开图像或掩码文件", lucide.FolderOpen(), func() {
 				app.openFileDialog()
-			}
-			if ui.Button(c, "💾 导出").Tooltip("导出当前视图为 PNG (Ctrl+E)").Clicked() {
+			}, nui.ButtonOptions{Variant: nui.Solid}, "CmdOrCtrl", "O")
+			app.toolbarButton(c, theme, "export", "导出", "导出当前视图为 PNG", lucide.FileDown(), func() {
 				app.exportPNG()
-			}
-			if ui.Button(c, "🖼 底图").Tooltip("选择底层明场图像作为背景").Clicked() {
+			}, nui.ButtonOptions{}, "CmdOrCtrl", "E")
+			app.toolbarButton(c, theme, "base", "底图", "选择底层明场图像作为背景", lucide.ImagePlus(), func() {
 				app.openBaseImageDialog()
-			}
+			}, nui.ButtonOptions{})
 
-			sel := ui.Select(c, &app.modeStr, []string{"填充加轮廓", "半透明填充", "只显示轮廓"}).Width(100)
-			if sel.Changed() {
-				switch app.modeStr {
-				case "半透明填充":
-					app.mode = ModeFill
-				case "只显示轮廓":
-					app.mode = ModeOutline
-				default:
-					app.mode = ModeBoth
-				}
-				app.refreshRender()
-			}
+			nui.Separator(c.Key("toolbar-separator-one"), theme, nui.SeparatorOptions{Vertical: true, Size: nui.XS})
 
-			if ui.Button(c, "＋").Tooltip("放大视图 (+)").Clicked() {
+			modeControl := nui.Select(c.Key("display-mode"), theme, &app.mode, &app.modeSelect, nui.SelectOptions{
+				Size:        nui.SM,
+				Variant:     nui.Subtle,
+				Placeholder: "显示模式",
+				Leading:     lucide.Scan(),
+				OnChange: func() {
+					app.modeStr = modeLabel(app.mode)
+					app.refreshRender()
+				},
+			}).Width(132)
+			nui.Tooltip(c.Key("display-mode-tooltip"), theme, modeControl, "切换掩码显示模式", nui.TooltipOptions{})
+
+			app.toolbarButton(c, theme, "zoom-in", "放大", "放大视图", lucide.ZoomIn(), func() {
 				app.zoomIn()
-			}
-			if ui.Button(c, "－").Tooltip("缩小视图 (-)").Clicked() {
+			}, nui.ButtonOptions{}, "=")
+			app.toolbarButton(c, theme, "zoom-out", "缩小", "缩小视图", lucide.ZoomOut(), func() {
 				app.zoomOut()
-			}
-			if ui.Button(c, "适应窗口").Tooltip("缩放适应窗口 (Ctrl+0)").Clicked() {
+			}, nui.ButtonOptions{}, "-")
+			app.toolbarButton(c, theme, "fit", "适应窗口", "缩放适应窗口", lucide.Maximize(), func() {
 				app.fitWindow()
-			}
+			}, nui.ButtonOptions{}, "CmdOrCtrl", "0")
 
-			// P1: Viewing & Navigation
-			maskLabel := "掩码: 显示"
+			nui.Separator(c.Key("toolbar-separator-two"), theme, nui.SeparatorOptions{Vertical: true, Size: nui.XS})
+
+			maskLabel := "掩码显示"
+			maskIcon := lucide.Eye()
 			if !app.maskVisible {
-				maskLabel = "掩码: 隐藏"
+				maskLabel = "掩码隐藏"
+				maskIcon = lucide.EyeOff()
 			}
-			if ui.Button(c, maskLabel).Tooltip("切换掩码可见性 (M)").Clicked() {
+			app.toolbarButton(c, theme, "mask", maskLabel, "切换掩码可见性", maskIcon, func() {
 				app.maskVisible = !app.maskVisible
 				app.refreshRender()
-			}
+			}, nui.ButtonOptions{Active: app.maskVisible, ActiveColor: nui.Success}, "M")
 
-			if ui.Button(c, "100%").Tooltip("100% 原始比例 (1)").Clicked() {
+			app.toolbarButton(c, theme, "zoom-100", "100%", "100% 原始比例", lucide.Scan(), func() {
 				app.zoomScale = 1.0
 				app.refreshRender()
-			}
-			if ui.Button(c, "50%").Tooltip("50% 比例缩放").Clicked() {
+			}, nui.ButtonOptions{}, "1")
+			app.toolbarButton(c, theme, "zoom-50", "50%", "50% 比例缩放", lucide.Scan(), func() {
 				app.zoomScale = 0.5
 				app.refreshRender()
-			}
+			}, nui.ButtonOptions{})
 
-			if ui.Button(c, "◀ 上一个").Tooltip("定位至上一个细胞").Clicked() {
+			app.toolbarButton(c, theme, "prev-cell", "上一个", "定位至上一个细胞", lucide.ChevronLeft(), func() {
 				app.selectPrevCell()
-			}
-			if ui.Button(c, "下一个 ▶").Tooltip("定位至下一个细胞").Clicked() {
+			}, nui.ButtonOptions{})
+			app.toolbarButton(c, theme, "next-cell", "下一个", "定位至下一个细胞", lucide.ChevronRight(), func() {
 				app.selectNextCell()
-			}
+			}, nui.ButtonOptions{})
 
-			// P2: Auxiliaries & Styling (automatically placed in overflow menu when narrow)
-			colorLabel := "配色: 随机"
+			nui.Separator(c.Key("toolbar-separator-three"), theme, nui.SeparatorOptions{Vertical: true, Size: nui.XS})
+
+			colorLabel := "配色随机"
 			if app.colorMode == ColorUniform {
-				colorLabel = "配色: 统一"
+				colorLabel = "配色统一"
 			}
-			if ui.Button(c, colorLabel).Tooltip("切换配色模式：随机为每个实例独立颜色，统一为所有实例同色").Clicked() {
+			app.toolbarButton(c, theme, "color-mode", colorLabel, "切换实例配色方式", lucide.Palette(), func() {
 				if app.colorMode == ColorPerInstance {
 					app.colorMode = ColorUniform
 				} else {
 					app.colorMode = ColorPerInstance
 				}
 				app.refreshRender()
-			}
+			}, nui.ButtonOptions{Active: app.colorMode == ColorUniform})
 
-			if ui.Button(c, "打乱配色").Tooltip("随机重新着色 (R，支持 Ctrl+Z 撤销)").Clicked() {
+			app.toolbarButton(c, theme, "shuffle", "打乱配色", "随机重新着色", lucide.Shuffle(), func() {
 				app.seedHistory = append(app.seedHistory, app.colorSeed)
 				app.colorSeed++
 				app.refreshRender()
-			}
+			}, nui.ButtonOptions{}, "R")
 
 			strokeLabel := fmt.Sprintf("描边: %dpx", app.strokeWidth)
-			if ui.Button(c, strokeLabel).Tooltip("切换轮廓描边粗细").Clicked() {
+			app.toolbarButton(c, theme, "stroke", strokeLabel, "切换轮廓描边粗细", lucide.SquareDashedMousePointer(), func() {
 				if app.strokeWidth == 1 {
 					app.strokeWidth = 2
 				} else {
 					app.strokeWidth = 1
 				}
 				app.refreshRender()
-			}
+			}, nui.ButtonOptions{Active: app.strokeWidth == 2})
 
 			opLabel := fmt.Sprintf("透明度: %d%%", int(app.opacity*100))
-			if ui.Button(c, opLabel).Tooltip("点击循环切换透明度 (30%/50%/80%/100%)").Clicked() {
+			app.toolbarButton(c, theme, "opacity", opLabel, "点击循环切换透明度", lucide.Palette(), func() {
 				if app.opacity < 0.4 {
 					app.opacity = 0.5
 				} else if app.opacity < 0.65 {
@@ -856,17 +868,26 @@ func (app *ViewerApp) view(c *ui.Context) {
 					app.opacity = 0.3
 				}
 				app.refreshRender()
-			}
+			}, nui.ButtonOptions{Active: app.opacity < 1})
 
 			if app.selectedID > 0 {
-				if ui.Button(c, "取消选中").Tooltip("取消当前高亮细胞 (Esc)").Clicked() {
+				app.toolbarButton(c, theme, "clear-selection", "取消选中", "取消当前高亮细胞", lucide.EyeOff(), func() {
 					app.selectCell(0)
-				}
+				}, nui.ButtonOptions{}, "Escape")
 			}
 
-			if ui.Button(c, "检查更新").Tooltip("检查最新版本更新").Clicked() {
+			app.toolbarButton(c, theme, "update", "检查更新", "检查最新版本更新", lucide.RefreshCw(), func() {
 				updater.CheckForUpdates()
-			}
+			}, nui.ButtonOptions{})
+
+			helpButton := nui.Button(c.Key("help"), theme, "帮助", nui.ButtonOptions{
+				Size:    nui.SM,
+				Variant: nui.Soft,
+				Color:   nui.Primary,
+				Leading: lucide.BookOpen(),
+			})
+			helpButton.OnClick(func() { app.showHelp = true })
+			nui.Tooltip(c.Key("help-tooltip"), theme, helpButton, "查看快捷键与操作说明", nui.TooltipOptions{Kbds: []string{"F1"}})
 		}).Padding(4, 10)
 
 		ui.Divider(c)
@@ -1017,70 +1038,143 @@ func (app *ViewerApp) view(c *ui.Context) {
 			})
 		}
 
-		// Dedicated Bottom Status Bar for measurements & inspection details
+		// 底部状态栏展示测量结果、悬停信息与文件状态
 		ui.Divider(c)
-		ui.Row(c).Wrap().Padding(6, 14).Gap(10).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Wrap().Padding(6, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 			if app.selectedID > 0 {
 				if cm, ok := app.cellMetrics[app.selectedID]; ok {
 					bw := cm.MaxX - cm.MinX + 1
 					bh := cm.MaxY - cm.MinY + 1
-					info := fmt.Sprintf("【实例 #%d】 面积: %d px | 尺寸: %d×%d px | 范围: [%d,%d - %d,%d] | 形心: (%.1f, %.1f)",
-						cm.ID, cm.Area, bw, bh, cm.MinX, cm.MinY, cm.MaxX, cm.MaxY, cm.CentroidX, cm.CentroidY)
-					ui.Text(c, info).FontSize(11).Bold().TextColor(ui.RGB(0, 130, 210)).SingleLine()
+					description := fmt.Sprintf("面积 %d px | 尺寸 %d×%d px | 范围 [%d,%d - %d,%d] | 形心 (%.1f, %.1f)",
+						cm.Area, bw, bh, cm.MinX, cm.MinY, cm.MaxX, cm.MaxY, cm.CentroidX, cm.CentroidY)
+					nui.Alert(c.Key("selected-metrics"), theme, nui.AlertOptions{
+						Title:       fmt.Sprintf("实例 #%d", cm.ID),
+						Description: description,
+						Color:       nui.Primary,
+						Variant:     nui.Subtle,
+						Icon:        lucide.Scan(),
+						Orientation: nui.Set(nui.Horizontal),
+					})
 				}
 			} else {
-				ui.Text(c, "提示: 点击细胞可高亮并读取测量参数").FontSize(11).TextColor(ui.RGB(130, 145, 165)).SingleLine()
+				nui.Badge(c.Key("selection-tip"), theme, "点击细胞读取测量参数", nui.BadgeOptions{Color: nui.Neutral, Variant: nui.Subtle})
 			}
 
-			ui.Text(c, "┆").TextColor(ui.RGB(200, 210, 225))
+			nui.Badge(c.Key("zoom-status"), theme, fmt.Sprintf("缩放 %.0f%%", app.zoomScale*100), nui.BadgeOptions{Color: nui.Info, Variant: nui.Subtle})
+			maskStatus := "掩码显示"
+			maskColor := nui.Success
+			if !app.maskVisible {
+				maskStatus = "掩码隐藏"
+				maskColor = nui.Neutral
+			}
+			nui.Badge(c.Key("mask-status"), theme, maskStatus, nui.BadgeOptions{Color: maskColor, Variant: nui.Subtle})
 
 			if app.hoverText != "" {
-				ui.Text(c, app.hoverText).FontSize(11).TextColor(ui.RGB(80, 95, 115)).SingleLine()
+				nui.Badge(c.Key("hover-status"), theme, app.hoverText, nui.BadgeOptions{Color: nui.Neutral, Variant: nui.Soft})
 			}
+
 			if app.statusText != "" {
-				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, "· "+app.statusText).FontSize(11).TextColor(ui.RGB(110, 125, 145)).SingleLine()
-					if ui.Button(c, "复制").Clicked() {
-						_ = mygo.Clipboard.Write(transfer.TextData(app.statusText))
-					}
+				nui.Alert(c.Key("status-message"), theme, nui.AlertOptions{
+					Title:       "状态",
+					Description: app.statusText,
+					Color:       statusColor(app.statusText),
+					Variant:     nui.Subtle,
+					Icon:        lucide.Info(),
+					Orientation: nui.Set(nui.Horizontal),
+					Actions: func() {
+						copyButton := nui.Button(c.Key("copy-status"), theme, "复制状态", nui.ButtonOptions{
+							Size:    nui.XS,
+							Variant: nui.Ghost,
+							Color:   nui.Neutral,
+							Leading: lucide.Copy(),
+						})
+						copyButton.OnClick(func() {
+							_ = mygo.Clipboard.Write(transfer.TextData(app.statusText))
+						})
+						nui.Tooltip(c.Key("copy-status-tooltip"), theme, copyButton, "复制状态文本", nui.TooltipOptions{})
+					},
 				})
 			}
 
-			ui.Text(c, "[滚轮光标缩放 · 空格拖拽平移 · 0 适应窗口 · F1 快捷键]").FontSize(11).TextColor(ui.RGB(150, 165, 185)).SingleLine()
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, "滚轮缩放").FontSize(11).TextColor(ui.RGB(150, 165, 185))
+				nui.Kbd(c.Key("kbd-space"), theme, []string{"Space"}, nui.KbdOptions{Size: nui.XS, Variant: nui.Subtle})
+				ui.Text(c, "拖拽平移").FontSize(11).TextColor(ui.RGB(150, 165, 185))
+				nui.Kbd(c.Key("kbd-zero"), theme, []string{"0"}, nui.KbdOptions{Size: nui.XS, Variant: nui.Subtle})
+				ui.Text(c, "适应窗口").FontSize(11).TextColor(ui.RGB(150, 165, 185))
+				nui.Kbd(c.Key("kbd-f1"), theme, []string{"F1"}, nui.KbdOptions{Size: nui.XS, Variant: nui.Subtle})
+				ui.Text(c, "帮助").FontSize(11).TextColor(ui.RGB(150, 165, 185))
+			})
 		})
 
-		ui.Modal(c, &app.showHelp, func() {
-			app.renderShortcutHelp(c)
+		nui.ModalWithOptions(c.Key("help-modal"), theme, &app.showHelp, nui.ModalOptions{
+			Title:       "快捷键与操作说明",
+			Description: "画布浏览、实例选择与渲染控制",
+			Width:       nui.Set(float32(520)),
+			CloseLabel:  "关闭",
+			Footer: func(footerCtx *ui.Context, inner nui.Theme) {
+				closeButton := nui.Button(footerCtx.Key("close-help"), inner, "关闭", nui.ButtonOptions{
+					Variant: nui.Solid,
+					Color:   nui.Primary,
+				})
+				closeButton.OnClick(func() { app.showHelp = false })
+			},
+		}, func(inner nui.Theme) {
+			if c.Shortcut(0, ui.KeyF1) && !c.ShortcutRepeated() {
+				app.showHelp = false
+			}
+			app.renderShortcutHelp(c, inner)
 		})
 	})
 }
 
-// renderShortcutHelp lists every canvas shortcut in one panel, opened with F1.
-func (app *ViewerApp) renderShortcutHelp(c *ui.Context) {
-	ui.Column(c).Width(430).Gap(8).Children(func() {
-		ui.Text(c, "快捷键速查").FontSize(16).Bold().TextColor(ui.RGB(40, 60, 85))
-		ui.Divider(c)
-		for _, line := range []string{
-			"滚轮 / = / -  ：以光标为中心缩放",
-			"0  ：适应窗口",
-			"1  ：100% 原始比例",
-			"WASD / 方向键  ：平移画布 (64 像素)",
-			"空格 + 拖拽  ：自由平移画布",
-			"Ctrl+Z  ：撤销上一次配色",
-			"F1  ：打开 / 关闭本速查面板",
-			"点击细胞  ：高亮并读取测量参数",
-		} {
-			ui.Text(c, line).FontSize(12).TextColor(ui.RGB(70, 85, 105)).SingleLine()
+// 按 F1 打开的快捷键与操作说明面板
+func (app *ViewerApp) renderShortcutHelp(c *ui.Context, theme nui.Theme) {
+	nui.Container(c.Key("help-content"), theme, nui.ContainerOptions{MaxWidth: nui.Set(float32(480))}, func() {
+		nui.Alert(c.Key("help-intro"), theme, nui.AlertOptions{
+			Title:       "操作提示",
+			Description: "滚轮以光标为中心缩放，空格拖拽平移，点击细胞读取形心与面积。",
+			Color:       nui.Info,
+			Variant:     nui.Subtle,
+			Icon:        lucide.Info(),
+			Orientation: nui.Set(nui.Horizontal),
+		})
+		nui.Separator(c.Key("help-separator"), theme, nui.SeparatorOptions{Label: "画布操作"})
+
+		rows := []struct {
+			label  string
+			keys   []string
+			detail string
+		}{
+			{"光标缩放", []string{"Wheel"}, "滚轮连续缩放，光标下的图像点保持不动"},
+			{"放大缩小", []string{"=", "-"}, "键盘与滚轮效果一致"},
+			{"适应窗口", []string{"0"}, "自动缩放至当前视口"},
+			{"原始比例", []string{"1"}, "恢复 100% 比例"},
+			{"平移画布", []string{"WASD", "Arrow"}, "方向键每次移动 64 像素"},
+			{"自由平移", []string{"Space"}, "按住空格后拖拽画布"},
+			{"撤销配色", []string{"CmdOrCtrl", "Z"}, "回到上一次配色种子"},
+			{"打乱配色", []string{"R"}, "随机重新着色"},
+			{"掩码显隐", []string{"M"}, "切换掩码显示状态"},
+			{"取消选中", []string{"Escape"}, "清除当前高亮细胞"},
+			{"打开文件", []string{"CmdOrCtrl", "O"}, "打开掩码 TIFF 或底图"},
+			{"导出图像", []string{"CmdOrCtrl", "E"}, "导出当前渲染结果为 PNG"},
+			{"帮助面板", []string{"F1"}, "打开或关闭本面板"},
 		}
-		ui.Divider(c)
-		if ui.Button(c, "关闭").Clicked() {
-			app.showHelp = false
+		for i, row := range rows {
+			ui.Row(c.Key(fmt.Sprintf("help-row-%d", i))).AlignItems(ui.Center).Gap(8).Children(func() {
+				ui.Text(c, row.label).FontSize(12).TextColor(theme.Text)
+				for keyIndex, key := range row.keys {
+					nui.Kbd(c.Key(fmt.Sprintf("help-key-%d-%d", i, keyIndex)), theme, []string{key}, nui.KbdOptions{Size: nui.SM})
+				}
+				ui.Text(c, row.detail).FontSize(11).TextColor(theme.Muted)
+			})
 		}
 	})
 }
 
 func main() {
 	app := &ViewerApp{
+		nuiConfig:   newNuxtUIConfig(),
 		mode:        ModeBoth,
 		colorMode:   ColorPerInstance,
 		modeStr:     "填充加轮廓",
@@ -1094,6 +1188,11 @@ func main() {
 		hoverText:   "",
 	}
 	app.placeholderBitmap = generateCellPlaceholderBitmap()
+	app.modeSelect.SetOptions([]nui.Option[RenderMode]{
+		{Value: ModeBoth, Label: "填充加轮廓"},
+		{Value: ModeFill, Label: "半透明填充"},
+		{Value: ModeOutline, Label: "只显示轮廓"},
+	})
 	app.loadConfig()
 
 	// Handle initial command line argument if supplied
@@ -1108,6 +1207,7 @@ func main() {
 	}))
 
 	mygo.App.SetName("CellMaskViewer")
+	mygo.App.SetLanguages(nui.SupportedLocales()...)
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
@@ -1126,6 +1226,7 @@ func main() {
 		app.saveConfig()
 	})
 	mygo.App.WhenReady(func() {
+		mygo.App.SetLocale("zh-Hans")
 		initW := 1280
 		initH := 860
 		disp := mygo.Screen.PrimaryDisplay()
@@ -1153,7 +1254,7 @@ func main() {
 			Content:   ui.View(app.view),
 		})
 		_ = app.win.SetIcon(appIconPNG)
-	app.watchDPI()
+		app.watchDPI()
 		app.win.Center()
 
 		app.setupTray()
