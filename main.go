@@ -25,7 +25,7 @@ import (
 //go:embed icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.8"
+const appVersion = "0.1.9"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -874,7 +874,7 @@ func (app *ViewerApp) view(c *ui.Context) {
 				if cm, ok := app.cellMetrics[app.selectedID]; ok {
 					bw := cm.MaxX - cm.MinX + 1
 					bh := cm.MaxY - cm.MinY + 1
-					description := fmt.Sprintf("面积 %d px | 尺寸 %d×%d px | 范围 [%d,%d - %d,%d] | 形心 (%.1f, %.1f)",
+					description := fmt.Sprintf("面积 %d px | 尺寸 %d×%d px | 左上坐标 (%d, %d) | 右下坐标 (%d, %d) | 形心 (%.1f, %.1f)",
 						cm.Area, bw, bh, cm.MinX, cm.MinY, cm.MaxX, cm.MaxY, cm.CentroidX, cm.CentroidY)
 					nui.Alert(c.Key("selected-metrics"), theme, nui.AlertOptions{
 						Title:       fmt.Sprintf("实例 #%d", cm.ID),

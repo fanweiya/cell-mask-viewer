@@ -205,6 +205,19 @@ func TestCanvasClickSelectsCorrectCellAfterPanAndZoom(t *testing.T) {
 	t.Fatal("真实样本中的目标实例没有可测试的内部像素")
 }
 
+func TestSelectedMetricsShowBoundingCoordinates(t *testing.T) {
+	app := canvasTestApp(t)
+	tester := ui.NewTester(app.view, 1040, 860)
+	app.selectNextCell()
+	tester.Frame()
+	cm := app.cellMetrics[app.selectedID]
+	for _, want := range []string{"左上坐标", "右下坐标", fmt.Sprintf("(%d, %d)", cm.MinX, cm.MinY), fmt.Sprintf("(%d, %d)", cm.MaxX, cm.MaxY)} {
+		if !tester.HasText(want) {
+			t.Fatalf("测量信息没有显示 %q", want)
+		}
+	}
+}
+
 func TestCanvasMiddleAndSpaceDragDoNotSelect(t *testing.T) {
 	app := canvasTestApp(t)
 	tester := ui.NewTester(app.view, 1040, 860)
