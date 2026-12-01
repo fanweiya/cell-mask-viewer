@@ -25,7 +25,7 @@ import (
 //go:embed icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.6"
+const appVersion = "0.1.7"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -163,7 +163,7 @@ func (app *ViewerApp) buildTrayMenu() *mygo.Menu {
 				if app.tray != nil {
 					app.tray.Destroy()
 				}
-				mygo.App.Exit(0)
+				mygo.App.Quit()
 			},
 		},
 	})
@@ -639,7 +639,7 @@ func (app *ViewerApp) loadConfig() {
 	if err != nil {
 		return
 	}
-	var data ViewerConfigData
+	data := ViewerConfigData{MaskVisible: app.maskVisible}
 	if err := json.Unmarshal(bytes, &data); err != nil {
 		return
 	}
@@ -728,7 +728,10 @@ func (app *ViewerApp) fitWindow() {
 func (app *ViewerApp) view(c *ui.Context) {
 	theme := nui.App(c, app.nuiConfig)
 	ui.Column(c).Fill().Children(func() {
-		// Global Keyboard Shortcuts
+		// 全局快捷键在未加载图片时也可使用。
+		if c.Shortcut(0, ui.KeyF1) && !c.ShortcutRepeated() {
+			app.showHelp = true
+		}
 		if c.Shortcut(ui.Ctrl, ui.KeyO) {
 			app.openFileDialog()
 		}
