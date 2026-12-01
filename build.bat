@@ -25,10 +25,14 @@ if %ERRORLEVEL% equ 0 (
     go build -ldflags "-s -w -H windowsgui" -o "CellMaskViewer.exe" .
 )
 set BUILD_CODE=%ERRORLEVEL%
+if not %BUILD_CODE% equ 0 exit /b %BUILD_CODE%
 
 if exist "build\windows-amd64\CellMaskViewer.exe" (
-    taskkill /f /im CellMaskViewer.exe >nul 2>nul
-    copy /y "build\windows-amd64\CellMaskViewer.exe" "CellMaskViewer.exe" >nul 2>nul
+    copy /y "build\windows-amd64\CellMaskViewer.exe" "CellMaskViewer.exe" >nul
+    if errorlevel 1 (
+        echo [COPY FAILED] Close the running application before replacing CellMaskViewer.exe.
+        exit /b 1
+    )
 )
 
 if %BUILD_CODE% equ 0 (

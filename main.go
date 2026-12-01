@@ -25,7 +25,7 @@ import (
 //go:embed icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.7"
+const appVersion = "0.1.8"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -51,7 +51,10 @@ type ViewerApp struct {
 	renderedRGBA      *image.RGBA
 	rendered          *ui.Bitmap
 	placeholderBitmap *ui.Bitmap
-	canvasScroll      ui.ScrollState
+	canvasOffset      ui.Point
+	canvasViewport    ui.Rect
+	centerSelection   bool
+	fitPending        bool
 	mode              RenderMode
 	colorMode         ColorMode
 	modeStr           string
@@ -67,13 +70,16 @@ type ViewerApp struct {
 	hoverText         string
 	quitting          bool
 
-	// Canvas navigation state (V2 anchor zoom, V3 space-drag pan, V6 F1 help).
-	spacePan bool
-	panning  bool
-	panLastX float32
-	panLastY float32
-	showHelp bool
-	dpiScale float64
+	// 单击选中与拖动平移共享鼠标输入。
+	spacePan  bool
+	panning   bool
+	panStartX float32
+	panStartY float32
+	panOrigin ui.Point
+	panMoved  bool
+	panSelect bool
+	showHelp  bool
+	dpiScale  float64
 }
 
 func (app *ViewerApp) buildTrayMenu() *mygo.Menu {
@@ -187,13 +193,14 @@ func (app *ViewerApp) selectCell(id uint32) {
 		return
 	}
 	app.selectedID = id
-	app.refreshRender()
+	app.invalidateCanvas()
 }
 
 func (app *ViewerApp) selectNextCell() {
 	if len(app.sortedCellIDs) == 0 {
 		return
 	}
+	defer app.focusSelectedCell()
 	if app.selectedID == 0 {
 		app.selectCell(app.sortedCellIDs[0])
 		return
@@ -211,6 +218,7 @@ func (app *ViewerApp) selectPrevCell() {
 	if len(app.sortedCellIDs) == 0 {
 		return
 	}
+	defer app.focusSelectedCell()
 	if app.selectedID == 0 {
 		app.selectCell(app.sortedCellIDs[len(app.sortedCellIDs)-1])
 		return
@@ -238,26 +246,11 @@ func (app *ViewerApp) refreshRender() {
 		Seed:        app.colorSeed,
 		StrokeWidth: app.strokeWidth,
 		MaskVisible: app.maskVisible,
-		SelectedID:  app.selectedID,
 	}
 	rgba := RenderInstances(app.instMap, opts, app.baseImage)
 	app.renderedRGBA = rgba
 
-	if app.zoomScale < 0.99 || app.zoomScale > 1.01 {
-		sw := int(float64(rgba.Bounds().Dx()) * app.zoomScale)
-		sh := int(float64(rgba.Bounds().Dy()) * app.zoomScale)
-		scaled := image.NewRGBA(image.Rect(0, 0, sw, sh))
-		for y := 0; y < sh; y++ {
-			sy := int(float64(y) / app.zoomScale)
-			for x := 0; x < sw; x++ {
-				sx := int(float64(x) / app.zoomScale)
-				scaled.Set(x, y, rgba.At(sx, sy))
-			}
-		}
-		app.rendered = ui.NewBitmap(scaled)
-	} else {
-		app.rendered = ui.NewBitmap(rgba)
-	}
+	app.rendered = ui.NewBitmap(rgba).Pixelated()
 
 	if app.win != nil {
 		app.win.Invalidate()
@@ -289,25 +282,15 @@ func (app *ViewerApp) loadMask(path string) {
 	app.baseImage = nil
 
 	app.refreshRender()
-	if app.win != nil {
-		app.fitWindow()
-	}
+	app.fitWindow()
 }
 
 func (app *ViewerApp) zoomIn() {
-	app.zoomScale *= 1.25
-	if app.zoomScale > 8.0 {
-		app.zoomScale = 8.0
-	}
-	app.refreshRender()
+	app.setZoomAt(app.zoomScale*1.25, app.canvasViewport.W/2, app.canvasViewport.H/2)
 }
 
 func (app *ViewerApp) zoomOut() {
-	app.zoomScale /= 1.25
-	if app.zoomScale < 0.05 {
-		app.zoomScale = 0.05
-	}
-	app.refreshRender()
+	app.setZoomAt(app.zoomScale/1.25, app.canvasViewport.W/2, app.canvasViewport.H/2)
 }
 
 // watchDPI keeps layout metrics in step with the monitor's scale factor, so
@@ -342,26 +325,11 @@ func (app *ViewerApp) applyDPIScale(scale float64) {
 // zoomStepAt zooms around the pointer: the image point under the cursor stays
 // anchored, instead of every step scaling from the view's top-left corner.
 func (app *ViewerApp) zoomStepAt(cursorX, cursorY float32, zoomInDirection bool) {
-	oldScale := app.zoomScale
+	scale := app.zoomScale / 1.25
 	if zoomInDirection {
-		app.zoomIn()
-	} else {
-		app.zoomOut()
+		scale = app.zoomScale * 1.25
 	}
-	if oldScale <= 0 || app.zoomScale <= 0 || oldScale == app.zoomScale {
-		return
-	}
-	ratio := float32(app.zoomScale / oldScale)
-	nx := (app.canvasScroll.X+cursorX)*ratio - cursorX
-	ny := (app.canvasScroll.Y+cursorY)*ratio - cursorY
-	if nx < 0 {
-		nx = 0
-	}
-	if ny < 0 {
-		ny = 0
-	}
-	app.canvasScroll.X = nx
-	app.canvasScroll.Y = ny
+	app.setZoomAt(scale, cursorX, cursorY)
 }
 
 func generateCellPlaceholderBitmap() *ui.Bitmap {
@@ -703,26 +671,12 @@ func (app *ViewerApp) handlePath(path string) {
 }
 
 func (app *ViewerApp) fitWindow() {
-	if app.instMap == nil || app.win == nil {
+	if app.instMap == nil {
 		return
 	}
-	winW, winH := app.win.Size()
-	availW := float64(winW - 32)
-	availH := float64(winH - 130)
-	if availW <= 0 || availH <= 0 {
-		return
-	}
-	scaleX := availW / float64(app.instMap.Width)
-	scaleY := availH / float64(app.instMap.Height)
-	scale := scaleX
-	if scaleY < scale {
-		scale = scaleY
-	}
-	if scale > 1.0 {
-		scale = 1.0
-	}
-	app.zoomScale = scale
-	app.refreshRender()
+	app.fitPending = true
+	app.centerSelection = false
+	app.invalidateCanvas()
 }
 
 func (app *ViewerApp) view(c *ui.Context) {
@@ -813,12 +767,10 @@ func (app *ViewerApp) view(c *ui.Context) {
 			}, nui.ButtonOptions{Active: app.maskVisible, ActiveColor: nui.Success}, "M")
 
 			app.toolbarButton(c, theme, "zoom-100", "100%", "100% 原始比例", lucide.Scan(), func() {
-				app.zoomScale = 1.0
-				app.refreshRender()
+				app.setZoomAt(1, app.canvasViewport.W/2, app.canvasViewport.H/2)
 			}, nui.ButtonOptions{}, "1")
 			app.toolbarButton(c, theme, "zoom-50", "50%", "50% 比例缩放", lucide.Scan(), func() {
-				app.zoomScale = 0.5
-				app.refreshRender()
+				app.setZoomAt(0.5, app.canvasViewport.W/2, app.canvasViewport.H/2)
 			}, nui.ButtonOptions{})
 
 			app.toolbarButton(c, theme, "prev-cell", "上一个", "定位至上一个细胞", lucide.ChevronLeft(), func() {
@@ -897,133 +849,7 @@ func (app *ViewerApp) view(c *ui.Context) {
 
 		// Viewport area
 		if app.rendered != nil {
-			ui.ScrollBoth(c).TrackScroll(&app.canvasScroll).Grow(1).HandleInput(func(ev ui.InputEvent) bool {
-				if ev.Kind == ui.InputScroll {
-					if ev.DY < 0 {
-						app.zoomStepAt(ev.X, ev.Y, true)
-						return true
-					} else if ev.DY > 0 {
-						app.zoomStepAt(ev.X, ev.Y, false)
-						return true
-					}
-				}
-				if ev.Kind == ui.InputZoom {
-					if ev.Scale > 1.0 {
-						app.zoomIn()
-						return true
-					} else if ev.Scale < 1.0 {
-						app.zoomOut()
-						return true
-					}
-				}
-				if ev.Kind == ui.InputKeyUp {
-					if ev.Key == ui.KeySpace {
-						app.spacePan = false
-						return true
-					}
-				}
-				if ev.Kind == ui.InputKeyDown {
-					switch ev.Key {
-					case ui.KeySpace:
-						app.spacePan = true
-						return true
-					case ui.KeyF1:
-						app.showHelp = true
-						return true
-					case ui.KeyEqual:
-						app.zoomIn()
-						return true
-					case ui.KeyMinus:
-						app.zoomOut()
-						return true
-					case ui.Key0:
-						app.fitWindow()
-						return true
-					case ui.Key1:
-						app.zoomScale = 1.0
-						app.refreshRender()
-						return true
-					case ui.KeyW, ui.KeyUp:
-						app.canvasScroll.Y -= 64
-						if app.canvasScroll.Y < 0 {
-							app.canvasScroll.Y = 0
-						}
-						return true
-					case ui.KeyS, ui.KeyDown:
-						app.canvasScroll.Y += 64
-						return true
-					case ui.KeyA, ui.KeyLeft:
-						app.canvasScroll.X -= 64
-						if app.canvasScroll.X < 0 {
-							app.canvasScroll.X = 0
-						}
-						return true
-					case ui.KeyD, ui.KeyRight:
-						app.canvasScroll.X += 64
-						return true
-					}
-				}
-				if app.spacePan {
-					if ev.Kind == ui.InputPointerDown && ev.Button == 0 {
-						app.panning = true
-						app.panLastX = ev.X
-						app.panLastY = ev.Y
-						return true
-					}
-					if ev.Kind == ui.InputPointerMove && app.panning {
-						dx := ev.X - app.panLastX
-						dy := ev.Y - app.panLastY
-						app.panLastX = ev.X
-						app.panLastY = ev.Y
-						nx := app.canvasScroll.X - dx
-						ny := app.canvasScroll.Y - dy
-						if nx < 0 {
-							nx = 0
-						}
-						if ny < 0 {
-							ny = 0
-						}
-						app.canvasScroll.X = nx
-						app.canvasScroll.Y = ny
-						return true
-					}
-					if ev.Kind == ui.InputPointerUp {
-						app.panning = false
-					}
-				}
-				return false
-			}).Children(func() {
-				imgElem := ui.Image(c, app.rendered).Cursor(ui.CursorCrosshair).HandleInput(func(ev ui.InputEvent) bool {
-					if ev.Kind == ui.InputScroll {
-						if ev.DY < 0 {
-							app.zoomIn()
-							return true
-						} else if ev.DY > 0 {
-							app.zoomOut()
-							return true
-						}
-					}
-					return false
-				})
-				if px, py, over := imgElem.PointerPosition(); over && app.instMap != nil {
-					origX := int(float64(px) / app.zoomScale)
-					origY := int(float64(py) / app.zoomScale)
-					if origX >= 0 && origX < app.instMap.Width && origY >= 0 && origY < app.instMap.Height {
-						hoverID := app.instMap.Labels[origY*app.instMap.Width+origX]
-						if hoverID > 0 {
-							app.hoverText = fmt.Sprintf("坐标: (%d, %d) | 悬停实例: #%d", origX, origY, hoverID)
-						} else {
-							app.hoverText = fmt.Sprintf("坐标: (%d, %d) | 背景", origX, origY)
-						}
-					}
-					if imgElem.Clicked() {
-						if origX >= 0 && origX < app.instMap.Width && origY >= 0 && origY < app.instMap.Height {
-							clickedID := app.instMap.Labels[origY*app.instMap.Width+origX]
-							app.selectCell(clickedID)
-						}
-					}
-				}
-			})
+			app.renderCanvas(c)
 		} else {
 			ui.Column(c).Grow(1).Center().Gap(10).Padding(16, 16).Children(func() {
 				if app.placeholderBitmap != nil {
@@ -1101,8 +927,7 @@ func (app *ViewerApp) view(c *ui.Context) {
 
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, "滚轮缩放").FontSize(11).TextColor(ui.RGB(150, 165, 185))
-				nui.Kbd(c.Key("kbd-space"), theme, []string{"Space"}, nui.KbdOptions{Size: nui.XS, Variant: nui.Subtle})
-				ui.Text(c, "拖拽平移").FontSize(11).TextColor(ui.RGB(150, 165, 185))
+				ui.Text(c, "左键拖动 · 单击选中").FontSize(11).TextColor(ui.RGB(150, 165, 185))
 				nui.Kbd(c.Key("kbd-zero"), theme, []string{"0"}, nui.KbdOptions{Size: nui.XS, Variant: nui.Subtle})
 				ui.Text(c, "适应窗口").FontSize(11).TextColor(ui.RGB(150, 165, 185))
 				nui.Kbd(c.Key("kbd-f1"), theme, []string{"F1"}, nui.KbdOptions{Size: nui.XS, Variant: nui.Subtle})
@@ -1136,7 +961,7 @@ func (app *ViewerApp) renderShortcutHelp(c *ui.Context, theme nui.Theme) {
 	nui.Container(c.Key("help-content"), theme, nui.ContainerOptions{MaxWidth: nui.Set(float32(480))}, func() {
 		nui.Alert(c.Key("help-intro"), theme, nui.AlertOptions{
 			Title:       "操作提示",
-			Description: "滚轮以光标为中心缩放，空格拖拽平移，点击细胞读取形心与面积。",
+			Description: "左键单击选中，按住左键拖动自由平移，滚轮围绕光标缩放。切换细胞自动居中，选中框与编号持续显示。",
 			Color:       nui.Info,
 			Variant:     nui.Subtle,
 			Icon:        lucide.Info(),
@@ -1154,7 +979,8 @@ func (app *ViewerApp) renderShortcutHelp(c *ui.Context, theme nui.Theme) {
 			{"适应窗口", []string{"0"}, "自动缩放至当前视口"},
 			{"原始比例", []string{"1"}, "恢复 100% 比例"},
 			{"平移画布", []string{"WASD", "Arrow"}, "方向键每次移动 64 像素"},
-			{"自由平移", []string{"Space"}, "按住空格后拖拽画布"},
+			{"自由平移", []string{"Mouse"}, "按住左键或中键拖动，也支持空格加左键"},
+			{"细胞定位", []string{"Mouse"}, "单击选中；上一个和下一个自动居中并显示选中框"},
 			{"撤销配色", []string{"CmdOrCtrl", "Z"}, "回到上一次配色种子"},
 			{"打乱配色", []string{"R"}, "随机重新着色"},
 			{"掩码显隐", []string{"M"}, "切换掩码显示状态"},
