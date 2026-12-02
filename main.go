@@ -1002,6 +1002,8 @@ func (app *ViewerApp) renderShortcutHelp(c *ui.Context, theme nui.Theme) {
 }
 
 func main() {
+	startUpdateCleanup()
+
 	app := &ViewerApp{
 		nuiConfig:   newNuxtUIConfig(),
 		mode:        ModeBoth,

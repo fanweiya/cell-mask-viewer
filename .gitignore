@@ -5,3 +5,5 @@ mygo_windows_*.syso
 *.log
 *.exe
 *.exe~
+/.verification/
+/.agents/lock-*.json
