@@ -61,5 +61,6 @@ jobs:
         with:
           name: CellMaskViewer-windows-amd64
           path: .verification/ci/CellMaskViewer.exe
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
