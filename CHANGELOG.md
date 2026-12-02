@@ -1,5 +1,10 @@
 # 更新日志
 
+## 0.1.11
+
+- GitHub Actions 在 pull request、main 更新与手动触发时检查格式、依赖、静态分析、全部测试与 Windows 编译。
+- TIFF 读取与画布回归测试使用仓库保存的真实样本。
+
 ## 0.1.10
 
 - 更新包仅保留程序内嵌图标，排除外部 icon.ico 与 icon.png。

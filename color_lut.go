@@ -21,7 +21,7 @@ type ColorMode int
 
 const (
 	ColorPerInstance ColorMode = iota // 每个实例独立颜色（默认）
-	ColorUniform                       // 所有实例同一颜色
+	ColorUniform                      // 所有实例同一颜色
 )
 
 // RenderOptions holds configuration parameters for instance map rendering.

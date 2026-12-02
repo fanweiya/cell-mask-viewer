@@ -7,10 +7,7 @@ import (
 )
 
 func TestReadSinglePageTIFF(t *testing.T) {
-	path := `C:\算法\AIsoftware2\tests_images\cellsegments\result\test_23700\B2_13_source_BF_mask_multimasks.tif`
-	if _, err := os.Stat(path); err != nil {
-		t.Skip("Single page TIFF sample not found, skipping integration test")
-	}
+	path := filepath.Join("testdata", "single-page-mask.tif")
 	m, err := ReadTIFFMask(path)
 	if err != nil {
 		t.Fatalf("ReadTIFFMask failed: %v", err)
@@ -18,7 +15,7 @@ func TestReadSinglePageTIFF(t *testing.T) {
 	if m.Width != 3200 || m.Height != 2176 {
 		t.Fatalf("unexpected dimensions: %dx%d", m.Width, m.Height)
 	}
-	if m.TotalCells != 1091 {
+	if m.TotalCells != 1056 {
 		t.Fatalf("unexpected cell count: %d", m.TotalCells)
 	}
 
@@ -34,16 +31,13 @@ func TestReadSinglePageTIFF(t *testing.T) {
 	}
 
 	metrics := ComputeCellMetrics(m)
-	if len(metrics) != 1091 {
+	if len(metrics) != 1056 {
 		t.Fatalf("unexpected metrics count: %d", len(metrics))
 	}
 }
 
 func TestReadMultiPageCropTIFF(t *testing.T) {
-	path := `C:\算法\AIsoftware2\tests_images\blue_foci\result\A1_13_output_BF_multimasks.tif`
-	if _, err := os.Stat(path); err != nil {
-		t.Skip("Multi page crop TIFF sample not found, skipping integration test")
-	}
+	path := filepath.Join("testdata", "cropped-masks.tif")
 	m, err := ReadTIFFMask(path)
 	if err != nil {
 		t.Fatalf("ReadTIFFMask failed: %v", err)
@@ -70,10 +64,7 @@ func TestReadMultiPageCropTIFF(t *testing.T) {
 
 func TestReadMultiPageTIFFWithShape(t *testing.T) {
 	// 新格式：多页 TIFF 每页 metadata 含 shape 字段（单元裁剪尺寸），查看器应正常读取。
-	path := `C:\算法\AIsoftware2\tests_images\common_organoid\result\C2_01_06_05_multimasks.tif`
-	if _, err := os.Stat(path); err != nil {
-		t.Skip("multi-page TIFF with shape sample not found, skipping integration test")
-	}
+	path := filepath.Join("testdata", "organoid-masks.tif")
 	m, err := ReadTIFFMask(path)
 	if err != nil {
 		t.Fatalf("ReadTIFFMask failed: %v", err)

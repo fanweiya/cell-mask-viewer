@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,12 +15,7 @@ import (
 func canvasTestApp(t *testing.T) *ViewerApp {
 	t.Helper()
 	app := &ViewerApp{nuiConfig: newNuxtUIConfig(), mode: ModeBoth, opacity: 1, zoomScale: 0.2, strokeWidth: 1, maskVisible: true}
-	path := "C:/算法/AIsoftware2/tests_images/blue_foci/result/A1_13_output_BF_multimasks.tif"
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		t.Skip("未提供真实 TIFF 样本，无法执行画布集成测试")
-	} else if err != nil {
-		t.Fatal(err)
-	}
+	path := filepath.Join("testdata", "cropped-masks.tif")
 	app.loadMask(path)
 	if app.instMap == nil || len(app.sortedCellIDs) == 0 {
 		t.Fatalf("无法读取真实 TIFF 样本：%s", app.statusText)

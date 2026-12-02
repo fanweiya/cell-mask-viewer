@@ -110,7 +110,7 @@ func getFieldUintArray(ifd tiff.IFD, tagID uint16) []uint32 {
 func readStrips(r io.ReaderAt, ifd tiff.IFD) ([]byte, error) {
 	offsets := getFieldUintArray(ifd, 273)    // StripOffsets
 	byteCounts := getFieldUintArray(ifd, 279) // StripByteCounts
-	compression := getFieldUint(ifd, 259)    // Compression
+	compression := getFieldUint(ifd, 259)     // Compression
 
 	var output bytes.Buffer
 	for i := 0; i < len(offsets); i++ {
