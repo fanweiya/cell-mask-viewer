@@ -19,7 +19,11 @@ func (app *ViewerApp) setZoomAt(scale float64, x, y float32) {
 	if app.zoomScale <= 0 {
 		return
 	}
-	scale = max(0.05, min(8, scale))
+	minimum := 0.05
+	if app.instMap != nil {
+		minimum = min(minimum, min(float64(max(1, app.canvasViewport.W-32))/float64(app.instMap.Width), float64(max(1, app.canvasViewport.H-32))/float64(app.instMap.Height)))
+	}
+	scale = max(minimum, min(8, scale))
 	ratio := float32(scale / app.zoomScale)
 	app.canvasOffset.X = x - (x-app.canvasOffset.X)*ratio
 	app.canvasOffset.Y = y - (y-app.canvasOffset.Y)*ratio
@@ -270,8 +274,15 @@ func (app *ViewerApp) renderCanvas(c *ui.Context) {
 		}
 		p.Fill(r, ui.RGB(235, 239, 245), 0)
 		p.Clip(r, 0, func() {
-			imageRect := ui.Rect{X: r.X + app.canvasOffset.X, Y: r.Y + app.canvasOffset.Y, W: float32(float64(app.instMap.Width) * app.zoomScale), H: float32(float64(app.instMap.Height) * app.zoomScale)}
-			p.Image(app.rendered, imageRect, ui.Contain)
+			if app.instMap.Sparse {
+				v := ViewportSpec{Width: max(1, int(math.Ceil(float64(r.W)))), Height: max(1, int(math.Ceil(float64(r.H)))), Scale: app.zoomScale, OffsetX: float64(app.canvasOffset.X), OffsetY: float64(app.canvasOffset.Y)}
+				bitmap := app.viewportBitmap(v)
+				destination := ui.Rect{X: r.X + float32(v.OffsetX-app.viewportSpec.OffsetX), Y: r.Y + float32(v.OffsetY-app.viewportSpec.OffsetY), W: float32(app.viewportSpec.Width), H: float32(app.viewportSpec.Height)}
+				p.Image(bitmap, destination, ui.Contain)
+			} else {
+				imageRect := ui.Rect{X: r.X + app.canvasOffset.X, Y: r.Y + app.canvasOffset.Y, W: float32(float64(app.instMap.Width) * app.zoomScale), H: float32(float64(app.instMap.Height) * app.zoomScale)}
+				p.Image(app.rendered, imageRect, ui.Contain)
+			}
 			app.drawSelection(p, r)
 		})
 	})

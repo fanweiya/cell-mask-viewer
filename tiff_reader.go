@@ -22,6 +22,9 @@ type InstanceMap struct {
 	CanvasSizeKnown bool
 	RequiredWidth   int
 	RequiredHeight  int
+	Sparse          bool
+	index           *maskIndex
+	metrics         map[uint32]*CellMetrics
 }
 
 type tiffMetadata struct {
@@ -145,6 +148,9 @@ func readStrips(r io.ReaderAt, ifd tiff.IFD) ([]byte, error) {
 func decodeSinglePage(r io.ReaderAt, ifd tiff.IFD, meta tiffMetadata) (*InstanceMap, error) {
 	width := int(getFieldUint(ifd, 256))
 	height := int(getFieldUint(ifd, 257))
+	if int64(width)*int64(height) > densePixelLimit {
+		return decodeSparseSinglePage(r, ifd, meta)
+	}
 	bits := int(getFieldUint(ifd, 258))
 	f256 := ifd.GetField(256)
 	if f256 == nil || f256.Value() == nil {
@@ -217,6 +223,7 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 	metadata := make([]tiffMetadata, 0, len(ifds))
 	instances := make([]InstanceMask, 0, len(ifds))
 	seenIDs := make(map[int]bool, len(ifds))
+	sparse := false
 
 	for _, ifd := range ifds {
 		meta := extractMeta(ifd)
@@ -259,15 +266,26 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 		if by > maxY {
 			maxY = by
 		}
+		if !sparse && (int64(canvasWidth)*int64(canvasHeight) > densePixelLimit || int64(maxX)*int64(maxY) > densePixelLimit) {
+			sparse = true
+			for i := range instances {
+				instances[i].compact()
+			}
+			crops = nil
+		} else if sparse {
+			instances[len(instances)-1].compact()
+		}
 
-		crops = append(crops, cropInfo{
-			cellNumber: meta.CellNumber,
-			tx:         tx,
-			ty:         ty,
-			bw:         bw,
-			bh:         bh,
-			mask:       raw,
-		})
+		if !sparse {
+			crops = append(crops, cropInfo{
+				cellNumber: meta.CellNumber,
+				tx:         tx,
+				ty:         ty,
+				bw:         bw,
+				bh:         bh,
+				mask:       raw,
+			})
+		}
 	}
 
 	if maxX <= 0 || maxY <= 0 {
@@ -282,7 +300,7 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 		// 历史文件可能通过 shape 保存完整图像尺寸；局部页面尺寸无法确定完整画布。
 		for index, meta := range metadata {
 			if len(meta.Shape) >= 2 && meta.Shape[0] >= maxY && meta.Shape[1] >= maxX &&
-				(meta.Shape[0] != crops[index].bh || meta.Shape[1] != crops[index].bw) {
+				(meta.Shape[0] != instances[index].Height || meta.Shape[1] != instances[index].Width) {
 				if canvasSizeKnown && (canvasWidth != meta.Shape[1] || canvasHeight != meta.Shape[0]) {
 					return nil, fmt.Errorf("inconsistent full image shape: %v", meta.Shape)
 				}
@@ -293,6 +311,11 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 	}
 	if !canvasSizeKnown {
 		canvasWidth, canvasHeight = maxX, maxY
+	}
+	if sparse || int64(canvasWidth)*int64(canvasHeight) > densePixelLimit {
+		m := &InstanceMap{Width: canvasWidth, Height: canvasHeight, TotalCells: len(instances), Instances: instances, CanvasSizeKnown: canvasSizeKnown, RequiredWidth: maxX, RequiredHeight: maxY}
+		m.makeSparse()
+		return m, nil
 	}
 
 	labels := make([]uint32, canvasWidth*canvasHeight)

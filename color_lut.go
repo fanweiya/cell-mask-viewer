@@ -49,6 +49,9 @@ type CellMetrics struct {
 
 // ComputeCellMetrics calculates morphology statistics for all cell instances in an InstanceMap.
 func ComputeCellMetrics(m *InstanceMap) map[uint32]*CellMetrics {
+	if m.metrics != nil {
+		return m.metrics
+	}
 	if len(m.Instances) > 0 {
 		return computeMaskMetrics(m.Instances)
 	}
@@ -148,6 +151,9 @@ func GoldenRatioColor(id uint32, seed uint32) color.RGBA {
 
 // RenderInstances generates an RGBA image from the InstanceMap with configured options and optional base image.
 func RenderInstances(m *InstanceMap, opts RenderOptions, baseImg image.Image) *image.RGBA {
+	if m.Sparse {
+		return RenderViewport(m, opts, baseImg, ViewportSpec{Width: m.Width, Height: m.Height, Scale: 1})
+	}
 	if len(m.Instances) > 0 {
 		return renderMaskInstances(m, opts, baseImg)
 	}

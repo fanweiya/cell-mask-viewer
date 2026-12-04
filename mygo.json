@@ -1,7 +1,7 @@
 {
   "name": "CellMaskViewer",
   "identifier": "com.fanweiya.cellmaskviewer",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "icon": "resources/icon.png",
   "resourcesExclude": ["icon.ico", "icon.png"],
   "updates": {

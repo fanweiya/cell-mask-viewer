@@ -25,7 +25,7 @@ import (
 //go:embed resources/icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.13"
+const appVersion = "0.1.14"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -50,6 +50,10 @@ type ViewerApp struct {
 	baseImage          image.Image
 	renderedRGBA       *image.RGBA
 	rendered           *ui.Bitmap
+	viewportBase       *image.RGBA
+	viewportSpec       ViewportSpec
+	viewportSelected   uint32
+	viewportDirty      bool
 	placeholderBitmap  *ui.Bitmap
 	canvasOffset       ui.Point
 	canvasViewport     ui.Rect
@@ -251,6 +255,11 @@ func (app *ViewerApp) renderOptions(selectedID uint32) RenderOptions {
 }
 
 func (app *ViewerApp) refreshSelectionRender() {
+	if app.instMap != nil && app.instMap.Sparse {
+		app.viewportDirty = true
+		app.invalidateCanvas()
+		return
+	}
 	if app.renderedRGBA != nil {
 		display := app.renderedRGBA
 		if app.selectedID != 0 && app.maskVisible {
@@ -266,6 +275,13 @@ func (app *ViewerApp) refreshRender() {
 		if app.win != nil {
 			app.win.Invalidate()
 		}
+		return
+	}
+	if app.instMap.Sparse {
+		app.viewportBase = nil
+		app.renderedRGBA = nil
+		app.viewportDirty = true
+		app.invalidateCanvas()
 		return
 	}
 	rgba := RenderInstances(app.instMap, app.renderOptions(0), app.baseImage)
@@ -294,6 +310,11 @@ func (app *ViewerApp) loadMask(path string) {
 	app.lastPickValid = false
 	app.lastPickIDs = nil
 
+	if closer, ok := app.baseImage.(interface{ Close() error }); ok {
+		if err := closer.Close(); err != nil {
+			panic(err)
+		}
+	}
 	app.baseImage = nil
 	app.updateMaskStatus()
 	basePath, err := findBaseImage(path)
@@ -531,7 +552,7 @@ func (app *ViewerApp) openBaseImageDialog() {
 }
 
 func (app *ViewerApp) exportPNG() {
-	if app.renderedRGBA == nil {
+	if app.instMap == nil {
 		app.statusText = "当前无渲染结果可导出"
 		if app.win != nil {
 			app.win.Invalidate()
@@ -571,7 +592,11 @@ func (app *ViewerApp) exportPNG() {
 	}
 	defer outFile.Close()
 
-	if err := png.Encode(outFile, app.renderedRGBA); err != nil {
+	exportImage := image.Image(app.renderedRGBA)
+	if app.instMap.Sparse {
+		exportImage = &renderedExport{m: app.instMap, opts: app.renderOptions(0), base: app.baseImage}
+	}
+	if err := png.Encode(outFile, exportImage); err != nil {
 		app.statusText = fmt.Sprintf("保存 PNG 失败: %v", err)
 	} else {
 		app.statusText = fmt.Sprintf("已成功导出图像: %s", filepath.Base(savePath))
@@ -836,7 +861,7 @@ func (app *ViewerApp) view(c *ui.Context) {
 		ui.Divider(c)
 
 		// Viewport area
-		if app.rendered != nil {
+		if app.instMap != nil {
 			app.renderCanvas(c)
 		} else {
 			ui.Column(c).Grow(1).Center().Gap(10).Padding(16, 16).Children(func() {
@@ -1043,6 +1068,11 @@ func main() {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) {
 		app.quitting = true
 		app.saveConfig()
+		if closer, ok := app.baseImage.(interface{ Close() error }); ok {
+			if err := closer.Close(); err != nil {
+				panic(err)
+			}
+		}
 	})
 	mygo.App.WhenReady(func() {
 		mygo.App.SetLocale("zh-Hans")

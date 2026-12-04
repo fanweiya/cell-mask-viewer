@@ -44,6 +44,16 @@ func readBaseImage(path string) (image.Image, error) {
 		return nil, err
 	}
 	defer f.Close()
+	config, _, err := image.DecodeConfig(f)
+	if err != nil {
+		return nil, err
+	}
+	if int64(config.Width)*int64(config.Height) > densePixelLimit {
+		return OpenWICRegionImage(path, 16<<20)
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return nil, err
+	}
 	img, _, err := image.Decode(f)
 	return img, err
 }
@@ -68,6 +78,14 @@ func maskWithBaseImage(m *InstanceMap, img image.Image) (*InstanceMap, error) {
 	}
 	resized := *m
 	resized.Width, resized.Height = width, height
+	if m.Sparse {
+		return &resized, nil
+	}
+	if int64(width)*int64(height) > densePixelLimit {
+		resized.Instances = append([]InstanceMask(nil), m.Instances...)
+		resized.makeSparse()
+		return &resized, nil
+	}
 	resized.Labels = make([]uint32, width*height)
 	for row := 0; row < min(height, m.Height); row++ {
 		copy(resized.Labels[row*width:row*width+min(width, m.Width)], m.Labels[row*m.Width:row*m.Width+min(width, m.Width)])
@@ -82,7 +100,17 @@ func (app *ViewerApp) setBaseImage(path string) error {
 	}
 	instMap, err := maskWithBaseImage(app.instMap, img)
 	if err != nil {
+		if closer, ok := img.(interface{ Close() error }); ok {
+			if closeErr := closer.Close(); closeErr != nil {
+				return closeErr
+			}
+		}
 		return err
+	}
+	if closer, ok := app.baseImage.(interface{ Close() error }); ok {
+		if err := closer.Close(); err != nil {
+			return err
+		}
 	}
 	app.instMap = instMap
 	app.baseImage = img
