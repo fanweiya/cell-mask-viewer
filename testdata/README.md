@@ -12,5 +12,8 @@
 | organoid-canvas/single-crop.tif | sample_mask.tif 第 1 页 | 保留真实像素及原始坐标，独立保存为单页 |
 | organoid-canvas/single-crop-image-shape.tif | 同一真实第 1 页 | 使用对应原图实际尺寸记录 image_shape |
 | organoid-canvas/single-crop-legacy-shape.tif | 同一真实第 1 页 | 使用对应原图实际尺寸记录历史 shape 字段 |
+| overlap/b6_mask.tif | 类器官健康-徐_人健康肠上皮_56/B6_01_source_BF_src (14)_mask.tif | 102 页含真实重叠的裁剪 mask，保留原始字节 |
+| overlap/labelme/b6.jpg | 同批输出 labelme/B6_01_source_BF_src (14).jpg | 3021×2942 对应原图，保留原始字节 |
+| overlap/b6-instance-golden.json | 独立 tifffile、NumPy、SciPy 读取原始 B6 TIFF 计算 | 102 个实例的原始像素、测量和 1/2 像素四邻域轮廓期望值，包含原文件 SHA256 |
 
 测试直接读取相对路径；缺少样本会导致测试失败。

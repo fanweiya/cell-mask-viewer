@@ -18,6 +18,7 @@ type InstanceMap struct {
 	TotalCells      int
 	Channel         string
 	Labels          []uint32 // Row-major: Labels[y*Width + x]
+	Instances       []InstanceMask
 	CanvasSizeKnown bool
 	RequiredWidth   int
 	RequiredHeight  int
@@ -214,6 +215,8 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 	maxX, maxY := 0, 0
 	canvasWidth, canvasHeight := 0, 0
 	metadata := make([]tiffMetadata, 0, len(ifds))
+	instances := make([]InstanceMask, 0, len(ifds))
+	seenIDs := make(map[int]bool, len(ifds))
 
 	for _, ifd := range ifds {
 		meta := extractMeta(ifd)
@@ -227,6 +230,10 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 		if len(meta.Boxs) != 4 || meta.CellNumber <= 0 {
 			return nil, fmt.Errorf("invalid crop metadata: cell %d, bounds %v", meta.CellNumber, meta.Boxs)
 		}
+		if seenIDs[meta.CellNumber] {
+			return nil, fmt.Errorf("duplicate crop instance ID: %d", meta.CellNumber)
+		}
+		seenIDs[meta.CellNumber] = true
 		tx, ty := meta.Boxs[0], meta.Boxs[1]
 		bx, by := meta.Boxs[2], meta.Boxs[3]
 		if tx < 0 || ty < 0 || bx <= tx || by <= ty || bx-tx != bw || by-ty != bh {
@@ -245,6 +252,7 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 			canvasWidth, canvasHeight = meta.ImageShape[1], meta.ImageShape[0]
 		}
 		metadata = append(metadata, meta)
+		instances = append(instances, InstanceMask{ID: uint32(meta.CellNumber), X: tx, Y: ty, Width: bw, Height: bh, Pixels: raw})
 		if bx > maxX {
 			maxX = bx
 		}
@@ -306,6 +314,7 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 		Height:          canvasHeight,
 		TotalCells:      len(crops),
 		Labels:          labels,
+		Instances:       instances,
 		CanvasSizeKnown: canvasSizeKnown,
 		RequiredWidth:   maxX,
 		RequiredHeight:  maxY,

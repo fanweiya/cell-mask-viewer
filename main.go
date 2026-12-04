@@ -25,7 +25,7 @@ import (
 //go:embed resources/icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.12"
+const appVersion = "0.1.13"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -39,36 +39,41 @@ type ViewerConfigData struct {
 
 // ViewerApp controls the GUI state and rendering pipeline.
 type ViewerApp struct {
-	win               *mygo.Window
-	tray              *mygo.Tray
-	nuiConfig         nui.AppConfig
-	modeSelect        nui.SelectState[RenderMode]
-	maskPath          string
-	lastDir           string
-	seedHistory       []uint32
-	instMap           *InstanceMap
-	baseImage         image.Image
-	renderedRGBA      *image.RGBA
-	rendered          *ui.Bitmap
-	placeholderBitmap *ui.Bitmap
-	canvasOffset      ui.Point
-	canvasViewport    ui.Rect
-	centerSelection   bool
-	fitPending        bool
-	mode              RenderMode
-	colorMode         ColorMode
-	modeStr           string
-	opacity           float64
-	zoomScale         float64
-	colorSeed         uint32
-	strokeWidth       int
-	maskVisible       bool
-	selectedID        uint32
-	cellMetrics       map[uint32]*CellMetrics
-	sortedCellIDs     []uint32
-	statusText        string
-	hoverText         string
-	quitting          bool
+	win                *mygo.Window
+	tray               *mygo.Tray
+	nuiConfig          nui.AppConfig
+	modeSelect         nui.SelectState[RenderMode]
+	maskPath           string
+	lastDir            string
+	seedHistory        []uint32
+	instMap            *InstanceMap
+	baseImage          image.Image
+	renderedRGBA       *image.RGBA
+	rendered           *ui.Bitmap
+	placeholderBitmap  *ui.Bitmap
+	canvasOffset       ui.Point
+	canvasViewport     ui.Rect
+	centerSelection    bool
+	fitPending         bool
+	keepCanvasPosition bool
+	mode               RenderMode
+	colorMode          ColorMode
+	modeStr            string
+	opacity            float64
+	zoomScale          float64
+	colorSeed          uint32
+	strokeWidth        int
+	maskVisible        bool
+	selectedID         uint32
+	cellMetrics        map[uint32]*CellMetrics
+	sortedCellIDs      []uint32
+	statusText         string
+	hoverText          string
+	lastPickX          float32
+	lastPickY          float32
+	lastPickValid      bool
+	lastPickIDs        []uint32
+	quitting           bool
 
 	// 单击选中与拖动平移共享鼠标输入。
 	spacePan  bool
@@ -192,8 +197,14 @@ func (app *ViewerApp) selectCell(id uint32) {
 	if app.selectedID == id {
 		return
 	}
+	if (app.selectedID == 0) != (id == 0) {
+		app.keepCanvasPosition = true
+	}
 	app.selectedID = id
-	app.invalidateCanvas()
+	if id == 0 {
+		app.lastPickValid = false
+	}
+	app.refreshSelectionRender()
 }
 
 func (app *ViewerApp) selectNextCell() {
@@ -232,6 +243,24 @@ func (app *ViewerApp) selectPrevCell() {
 	app.selectCell(app.sortedCellIDs[prevIdx])
 }
 
+func (app *ViewerApp) renderOptions(selectedID uint32) RenderOptions {
+	return RenderOptions{
+		Mode: app.mode, ColorMode: app.colorMode, Opacity: app.opacity, Seed: app.colorSeed,
+		StrokeWidth: app.strokeWidth, MaskVisible: app.maskVisible, SelectedID: selectedID,
+	}
+}
+
+func (app *ViewerApp) refreshSelectionRender() {
+	if app.renderedRGBA != nil {
+		display := app.renderedRGBA
+		if app.selectedID != 0 && app.maskVisible {
+			display = RenderInstances(app.instMap, app.renderOptions(app.selectedID), app.baseImage)
+		}
+		app.rendered = ui.NewBitmap(display).Pixelated()
+	}
+	app.invalidateCanvas()
+}
+
 func (app *ViewerApp) refreshRender() {
 	if app.instMap == nil {
 		if app.win != nil {
@@ -239,22 +268,9 @@ func (app *ViewerApp) refreshRender() {
 		}
 		return
 	}
-	opts := RenderOptions{
-		Mode:        app.mode,
-		ColorMode:   app.colorMode,
-		Opacity:     app.opacity,
-		Seed:        app.colorSeed,
-		StrokeWidth: app.strokeWidth,
-		MaskVisible: app.maskVisible,
-	}
-	rgba := RenderInstances(app.instMap, opts, app.baseImage)
+	rgba := RenderInstances(app.instMap, app.renderOptions(0), app.baseImage)
 	app.renderedRGBA = rgba
-
-	app.rendered = ui.NewBitmap(rgba).Pixelated()
-
-	if app.win != nil {
-		app.win.Invalidate()
-	}
+	app.refreshSelectionRender()
 }
 
 func (app *ViewerApp) loadMask(path string) {
@@ -275,6 +291,8 @@ func (app *ViewerApp) loadMask(path string) {
 	}
 	slices.Sort(app.sortedCellIDs)
 	app.selectedID = 0
+	app.lastPickValid = false
+	app.lastPickIDs = nil
 
 	app.baseImage = nil
 	app.updateMaskStatus()
@@ -644,6 +662,8 @@ func (app *ViewerApp) fitWindow() {
 	}
 	app.fitPending = true
 	app.centerSelection = false
+	app.keepCanvasPosition = false
+	app.lastPickValid = false
 	app.invalidateCanvas()
 }
 

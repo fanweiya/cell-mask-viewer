@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -22,6 +24,7 @@ func (app *ViewerApp) setZoomAt(scale float64, x, y float32) {
 	app.canvasOffset.X = x - (x-app.canvasOffset.X)*ratio
 	app.canvasOffset.Y = y - (y-app.canvasOffset.Y)*ratio
 	app.zoomScale = scale
+	app.lastPickValid = false
 	app.invalidateCanvas()
 }
 
@@ -30,6 +33,7 @@ func (app *ViewerApp) focusSelectedCell() {
 		return
 	}
 	app.centerSelection = true
+	app.keepCanvasPosition = false
 	app.invalidateCanvas()
 }
 
@@ -42,9 +46,15 @@ func (app *ViewerApp) updateCanvasBounds(c *ui.Context, r ui.Rect) {
 	}
 	previous := app.canvasViewport
 	app.canvasViewport = r
-	if previous.W > 0 && previous.H > 0 && (previous.W != r.W || previous.H != r.H) {
-		app.canvasOffset.X += (r.W - previous.W) / 2
-		app.canvasOffset.Y += (r.H - previous.H) / 2
+	if previous.W > 0 && previous.H > 0 && previous != r {
+		if app.keepCanvasPosition {
+			app.canvasOffset.X += previous.X - r.X
+			app.canvasOffset.Y += previous.Y - r.Y
+		} else if previous.W != r.W || previous.H != r.H {
+			app.canvasOffset.X += (r.W - previous.W) / 2
+			app.canvasOffset.Y += (r.H - previous.H) / 2
+		}
+		app.keepCanvasPosition = false
 	}
 	if app.fitPending {
 		app.zoomScale = min(1, min(float64(max(1, r.W-32))/float64(app.instMap.Width), float64(max(1, r.H-32))/float64(app.instMap.Height)))
@@ -114,7 +124,37 @@ func (app *ViewerApp) canvasCellAt(x, y float32) uint32 {
 	if !inside {
 		return 0
 	}
-	return app.instMap.Labels[iy*app.instMap.Width+ix]
+	ids := InstanceIDsAt(app.instMap, ix, iy)
+	if len(ids) == 0 {
+		return 0
+	}
+	return ids[0]
+}
+
+func (app *ViewerApp) selectCanvasCell(x, y float32) {
+	ix, iy, inside := app.canvasImagePoint(x, y)
+	if !inside {
+		app.selectCell(0)
+		app.lastPickValid = false
+		return
+	}
+	ids := InstanceIDsAt(app.instMap, ix, iy)
+	if len(ids) == 0 {
+		app.selectCell(0)
+		app.lastPickValid = false
+		return
+	}
+	index := 0
+	pickX, pickY := x+app.canvasViewport.X, y+app.canvasViewport.Y
+	if app.lastPickValid && app.lastPickX == pickX && app.lastPickY == pickY && slices.Equal(app.lastPickIDs, ids) {
+		if previous := slices.Index(ids, app.selectedID); previous >= 0 {
+			index = (previous + 1) % len(ids)
+		}
+	}
+	app.selectCell(ids[index])
+	app.lastPickX, app.lastPickY = pickX, pickY
+	app.lastPickValid = true
+	app.lastPickIDs = ids
 }
 
 func (app *ViewerApp) handleCanvasInput(ev ui.InputEvent) bool {
@@ -172,6 +212,7 @@ func (app *ViewerApp) handleCanvasInput(ev ui.InputEvent) bool {
 			dx, dy := ev.X-app.panStartX, ev.Y-app.panStartY
 			if dx*dx+dy*dy >= 16 {
 				app.panMoved = true
+				app.lastPickValid = false
 			}
 			if app.panMoved {
 				app.canvasOffset = ui.Point{X: app.panOrigin.X + dx, Y: app.panOrigin.Y + dy}
@@ -181,9 +222,15 @@ func (app *ViewerApp) handleCanvasInput(ev ui.InputEvent) bool {
 		previousHover := app.hoverText
 		x, y, inside := app.canvasImagePoint(ev.X, ev.Y)
 		if inside {
-			id := app.instMap.Labels[y*app.instMap.Width+x]
-			if id != 0 {
-				app.hoverText = fmt.Sprintf("坐标: (%d, %d) | 悬停实例: #%d", x, y, id)
+			ids := InstanceIDsAt(app.instMap, x, y)
+			if len(ids) == 1 {
+				app.hoverText = fmt.Sprintf("坐标: (%d, %d) | 悬停实例: #%d", x, y, ids[0])
+			} else if len(ids) > 1 {
+				labels := make([]string, len(ids))
+				for index, id := range ids {
+					labels[index] = fmt.Sprintf("#%d", id)
+				}
+				app.hoverText = fmt.Sprintf("坐标: (%d, %d) | 重叠实例: %s | 重复单击切换", x, y, strings.Join(labels, ", "))
 			} else {
 				app.hoverText = fmt.Sprintf("坐标: (%d, %d) | 背景", x, y)
 			}
@@ -195,7 +242,9 @@ func (app *ViewerApp) handleCanvasInput(ev ui.InputEvent) bool {
 		if app.panning {
 			app.panning = false
 			if !ev.Canceled && !app.panMoved && app.panSelect {
-				app.selectCell(app.canvasCellAt(ev.X, ev.Y))
+				app.selectCanvasCell(ev.X, ev.Y)
+			} else if ev.Canceled {
+				app.lastPickValid = false
 			}
 			return true
 		}
