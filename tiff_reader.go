@@ -13,11 +13,14 @@ import (
 
 // InstanceMap holds the decoded 2D instance label grid.
 type InstanceMap struct {
-	Width      int
-	Height     int
-	TotalCells int
-	Channel    string
-	Labels     []uint32 // Row-major: Labels[y*Width + x]
+	Width           int
+	Height          int
+	TotalCells      int
+	Channel         string
+	Labels          []uint32 // Row-major: Labels[y*Width + x]
+	CanvasSizeKnown bool
+	RequiredWidth   int
+	RequiredHeight  int
 }
 
 type tiffMetadata struct {
@@ -25,6 +28,7 @@ type tiffMetadata struct {
 	TotalCells int   `json:"total_cells"`
 	Boxs       []int `json:"boxs"` // [tx, ty, bx, by]
 	Shape      []int `json:"shape"`
+	ImageShape []int `json:"image_shape"`
 	Channels   any   `json:"channels"`
 }
 
@@ -49,7 +53,7 @@ func ReadTIFFMask(filePath string) (*InstanceMap, error) {
 	firstIFD := ifds[0]
 	firstMeta := extractMeta(firstIFD)
 
-	if len(ifds) > 1 && len(firstMeta.Boxs) == 4 {
+	if len(firstMeta.Boxs) == 4 {
 		return decodeMultiPageCrop(f, ifds)
 	}
 	return decodeSinglePage(f, firstIFD, firstMeta)
@@ -178,10 +182,11 @@ func decodeSinglePage(r io.ReaderAt, ifd tiff.IFD, meta tiffMetadata) (*Instance
 	}
 
 	return &InstanceMap{
-		Width:      width,
-		Height:     height,
-		TotalCells: meta.TotalCells,
-		Labels:     labels,
+		Width:           width,
+		Height:          height,
+		TotalCells:      meta.TotalCells,
+		Labels:          labels,
+		CanvasSizeKnown: true,
 	}, nil
 }
 
@@ -207,6 +212,8 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 
 	crops := make([]cropInfo, 0, len(ifds))
 	maxX, maxY := 0, 0
+	canvasWidth, canvasHeight := 0, 0
+	metadata := make([]tiffMetadata, 0, len(ifds))
 
 	for _, ifd := range ifds {
 		meta := extractMeta(ifd)
@@ -217,11 +224,27 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 			return nil, err
 		}
 
-		if len(meta.Boxs) < 4 {
-			continue
+		if len(meta.Boxs) != 4 || meta.CellNumber <= 0 {
+			return nil, fmt.Errorf("invalid crop metadata: cell %d, bounds %v", meta.CellNumber, meta.Boxs)
 		}
 		tx, ty := meta.Boxs[0], meta.Boxs[1]
 		bx, by := meta.Boxs[2], meta.Boxs[3]
+		if tx < 0 || ty < 0 || bx <= tx || by <= ty || bx-tx != bw || by-ty != bh {
+			return nil, fmt.Errorf("crop %d dimensions %dx%d do not match bounds %v", meta.CellNumber, bw, bh, meta.Boxs)
+		}
+		if getFieldUint(ifd, 258) != 8 || len(raw) != bw*bh {
+			return nil, fmt.Errorf("crop %d must contain an 8-bit mask of %dx%d pixels", meta.CellNumber, bw, bh)
+		}
+		if len(meta.ImageShape) > 0 {
+			if len(meta.ImageShape) < 2 || meta.ImageShape[0] <= 0 || meta.ImageShape[1] <= 0 {
+				return nil, fmt.Errorf("invalid image_shape: %v", meta.ImageShape)
+			}
+			if canvasWidth > 0 && (canvasWidth != meta.ImageShape[1] || canvasHeight != meta.ImageShape[0]) {
+				return nil, fmt.Errorf("inconsistent image_shape: %v", meta.ImageShape)
+			}
+			canvasWidth, canvasHeight = meta.ImageShape[1], meta.ImageShape[0]
+		}
+		metadata = append(metadata, meta)
 		if bx > maxX {
 			maxX = bx
 		}
@@ -242,8 +265,29 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 	if maxX <= 0 || maxY <= 0 {
 		return nil, fmt.Errorf("invalid crop bounding box: %dx%d", maxX, maxY)
 	}
+	canvasSizeKnown := canvasWidth > 0
+	if canvasSizeKnown {
+		if maxX > canvasWidth || maxY > canvasHeight {
+			return nil, fmt.Errorf("crop bounds %dx%d exceed image_shape %dx%d", maxX, maxY, canvasWidth, canvasHeight)
+		}
+	} else {
+		// 历史文件可能通过 shape 保存完整图像尺寸；局部页面尺寸无法确定完整画布。
+		for index, meta := range metadata {
+			if len(meta.Shape) >= 2 && meta.Shape[0] >= maxY && meta.Shape[1] >= maxX &&
+				(meta.Shape[0] != crops[index].bh || meta.Shape[1] != crops[index].bw) {
+				if canvasSizeKnown && (canvasWidth != meta.Shape[1] || canvasHeight != meta.Shape[0]) {
+					return nil, fmt.Errorf("inconsistent full image shape: %v", meta.Shape)
+				}
+				canvasWidth, canvasHeight = meta.Shape[1], meta.Shape[0]
+				canvasSizeKnown = true
+			}
+		}
+	}
+	if !canvasSizeKnown {
+		canvasWidth, canvasHeight = maxX, maxY
+	}
 
-	labels := make([]uint32, maxX*maxY)
+	labels := make([]uint32, canvasWidth*canvasHeight)
 	for _, c := range crops {
 		for row := 0; row < c.bh; row++ {
 			for col := 0; col < c.bw; col++ {
@@ -251,18 +295,19 @@ func decodeMultiPageCrop(r io.ReaderAt, ifds []tiff.IFD) (*InstanceMap, error) {
 				if idx < len(c.mask) && c.mask[idx] > 0 {
 					gy := c.ty + row
 					gx := c.tx + col
-					if gy < maxY && gx < maxX {
-						labels[gy*maxX+gx] = uint32(c.cellNumber)
-					}
+					labels[gy*canvasWidth+gx] = uint32(c.cellNumber)
 				}
 			}
 		}
 	}
 
 	return &InstanceMap{
-		Width:      maxX,
-		Height:     maxY,
-		TotalCells: len(crops),
-		Labels:     labels,
+		Width:           canvasWidth,
+		Height:          canvasHeight,
+		TotalCells:      len(crops),
+		Labels:          labels,
+		CanvasSizeKnown: canvasSizeKnown,
+		RequiredWidth:   maxX,
+		RequiredHeight:  maxY,
 	}, nil
 }

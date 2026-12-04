@@ -52,7 +52,7 @@ jobs:
         run: go test -count=1 -v ./...
 
       - name: Embed Windows icon
-        run: go run github.com/akavel/rsrc@v0.10.2 -ico icon.ico -o rsrc.syso
+        run: go run github.com/akavel/rsrc@v0.10.2 -ico resources/icon.ico -o rsrc.syso
 
       - name: Build executable
         run: go build -trimpath -ldflags "-s -w -H windowsgui" -o .verification/ci/CellMaskViewer.exe .

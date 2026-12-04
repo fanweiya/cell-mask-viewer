@@ -22,10 +22,10 @@ import (
 	nui "github.com/josexy/nuxt-ui-go/ui"
 )
 
-//go:embed icon.png
+//go:embed resources/icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.11"
+const appVersion = "0.1.12"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -276,10 +276,18 @@ func (app *ViewerApp) loadMask(path string) {
 	slices.Sort(app.sortedCellIDs)
 	app.selectedID = 0
 
-	app.statusText = fmt.Sprintf("文件: %s | 尺寸: %dx%d | 实例总数: %d",
-		filepath.Base(path), app.instMap.Width, app.instMap.Height, app.instMap.TotalCells)
-
 	app.baseImage = nil
+	app.updateMaskStatus()
+	basePath, err := findBaseImage(path)
+	if err != nil {
+		app.statusText += fmt.Sprintf(" | 查找底图失败: %v", err)
+	} else if basePath != "" {
+		if err := app.setBaseImage(basePath); err != nil {
+			app.statusText += fmt.Sprintf(" | 加载底图失败: %v", err)
+		}
+	} else if !app.instMap.CanvasSizeKnown {
+		app.statusText += " | TIFF 未记录完整图像尺寸，请加载对应底图"
+	}
 
 	app.refreshRender()
 	app.fitWindow()
@@ -501,29 +509,7 @@ func (app *ViewerApp) openBaseImageDialog() {
 	if len(paths) == 0 {
 		return
 	}
-	path := paths[0]
-	f, err := os.Open(longPath(path))
-	if err != nil {
-		app.statusText = fmt.Sprintf("打开底图失败: %v", err)
-		if app.win != nil {
-			app.win.Invalidate()
-		}
-		return
-	}
-	img, _, err := image.Decode(f)
-	f.Close()
-	if err != nil {
-		app.statusText = fmt.Sprintf("解码底图失败: %v", err)
-		if app.win != nil {
-			app.win.Invalidate()
-		}
-		return
-	}
-	app.baseImage = img
-	app.refreshRender()
-	if app.win != nil {
-		app.win.Invalidate()
-	}
+	app.loadBaseImage(paths[0])
 }
 
 func (app *ViewerApp) exportPNG() {
@@ -643,25 +629,7 @@ func (app *ViewerApp) handlePath(path string) {
 	if ext == ".tif" || ext == ".tiff" {
 		app.loadMask(path)
 	} else if ext == ".jpg" || ext == ".jpeg" || ext == ".png" {
-		f, err := os.Open(longPath(path))
-		if err != nil {
-			app.statusText = fmt.Sprintf("打开底图失败: %v", err)
-			if app.win != nil {
-				app.win.Invalidate()
-			}
-			return
-		}
-		img, _, err := image.Decode(f)
-		f.Close()
-		if err != nil {
-			app.statusText = fmt.Sprintf("解码底图失败: %v", err)
-			if app.win != nil {
-				app.win.Invalidate()
-			}
-			return
-		}
-		app.baseImage = img
-		app.refreshRender()
+		app.loadBaseImage(path)
 	} else {
 		app.statusText = fmt.Sprintf("不支持的文件格式: %s", filepath.Base(path))
 		if app.win != nil {

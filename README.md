@@ -23,7 +23,7 @@ CellMaskViewer 专为生物显微与深度学习分割设计，无需安装任�
 ## 核心特性
 
 ### 1. 直接拖拽即看
-无需复杂菜单操作，直接将 `_multimasks.tif` 掩码文件拖入窗口，程序即刻解析并呈现上色结果。同时支持直接拖入 `_source_*.jpg` 底图，或者在拖入掩码文件时自动检索同级或上级目录匹配的原始视野图像进行半透明融合。
+无需复杂菜单操作，直接将 `_multimasks.tif` 或 `_mask.tif` 掩码文件拖入窗口，程序即刻解析并呈现上色结果。打开掩码时自动查找同目录、`labelme` 子目录和上级目录的同名原图，也支持通过「底图」按钮或拖入 JPG/PNG 手动加载。完整画布采用原图尺寸，所有实例保留 TIFF 记录的像素坐标；尺寸无法包含全部掩码的底图会显示错误提示。
 
 ### 2. 黄金分割 HSV 伪彩着色
 - 实例背景 ID = 0 渲染为完全透明。
@@ -91,7 +91,7 @@ CellMaskViewer 专为生物显微与深度学习分割设计，无需安装任�
 - [tiff_reader.go](tiff_reader.go)：基于 `github.com/google/tiff` 与标准库 `compress/zlib` 的多格式 TIFF 解码器。
 - [color_lut.go](color_lut.go)：黄金分割 HSV 调色板、4-邻域边缘提取与 RGBA 混合渲染器。
 - [update.go](update.go)：多镜像源的 GitHub Release 自动更新客户端。
-- [icon.ico](icon.ico) / [icon.png](icon.png)：专属显微细胞应用图标。
+- [resources/icon.ico](resources/icon.ico) / [resources/icon.png](resources/icon.png)：专属显微细胞应用图标。
 
 ---
 
