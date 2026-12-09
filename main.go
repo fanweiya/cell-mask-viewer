@@ -25,7 +25,7 @@ import (
 //go:embed resources/icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.14"
+const appVersion = "0.1.15"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -1044,7 +1044,6 @@ func main() {
 		app.maskPath = os.Args[1]
 	}
 
-	useMirroredUpdates()
 	mygo.Use(updater.New(updater.Options{
 		Icon:     appIconPNG,
 		Language: "zh-Hans",

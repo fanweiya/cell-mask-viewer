@@ -56,8 +56,8 @@ CellMaskViewer 专为生物显微与深度学习分割设计，无需安装任�
 - **多页局部裁剪掩码（Multi-Page Cropped Masks）**：支持每实例一页的 uint8 格式，页数没有 255 的限制，自动读取 Tag 270 元数据中的包围盒坐标与 `image_shape`，准确还原至完整画布。
 - **超大拼接图**：超过 16777216 像素的画布使用连续前景行段保存实例数据，单页标签图逐行解压。显示图仅包含当前窗口及少量平移缓冲，原始坐标、分类值与实例轮廓完整保留。大尺寸底图通过 Windows 图像解码器读取可见区域，PNG 按原尺寸分段导出。
 
-### 7. 自动更新与国内网络加速
-参考 SnapBridge 的更新架构，内置了针对 GitHub 的多通道镜像回退机制（包含 `ghfast.top`、`gh-proxy.com`、`ghproxy.net`、`ghproxy.cfd` 与直连）。用户在工具栏点击「检查更新」，工具即可通过可用通道快速检测最新发布版本，并实现一键自动更新。
+### 7. 自动更新
+用户在工具栏点击「检查更新」，程序从 Cloudflare R2 官方发布地址读取更新清单和安装包。MyGo 使用系统及环境代理设置下载文件，校验文件大小和 Ed25519 签名后安装更新。GitHub Release 同时提供手动下载。
 
 ### 8. 系统托盘常驻与后台运行
 参考 SnapBridge 的系统托盘机制：
@@ -94,7 +94,7 @@ CellMaskViewer 专为生物显微与深度学习分割设计，无需安装任�
 - [main.go](main.go)：程序入口与 MyGo 原生桌面窗口布局、控件响应与拖拽事件监听。
 - [tiff_reader.go](tiff_reader.go)：基于 `github.com/google/tiff` 与标准库 `compress/zlib` 的多格式 TIFF 解码器。
 - [color_lut.go](color_lut.go)：黄金分割 HSV 调色板、4-邻域边缘提取与 RGBA 混合渲染器。
-- [update.go](update.go)：多镜像源的 GitHub Release 自动更新客户端。
+- [mygo.json](mygo.json)：应用版本、更新地址与更新签名公钥。
 - [resources/icon.ico](resources/icon.ico) / [resources/icon.png](resources/icon.png)：专属显微细胞应用图标。
 
 ---
