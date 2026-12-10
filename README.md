@@ -103,10 +103,10 @@ CellMaskViewer 专为生物显微与深度学习分割设计，无需安装任�
 
 本工具为纯 Go 语言编写，不依赖 CGO 环境，可在任意配备 Go 1.27+ 的机器上完成编译。
 
-运行目录下的 [build.bat](build.bat) 即可生成嵌入图标的 Windows 独立可执行文件：
+运行目录下的 [build.ps1](build.ps1) 即可生成嵌入图标的 Windows 独立可执行文件：
 
-```cmd
-build.bat
+```powershell
+.\build.ps1
 ```
 
 也可以直接执行标准构建指令：
@@ -114,6 +114,22 @@ build.bat
 ```cmd
 go build -ldflags "-s -w -H windowsgui" -o "CellMaskViewer.exe" .
 ```
+
+### 发布更新
+
+发布机需要 Go、MyGo CLI、rsrc 与 Python，并安装统一发布器的依赖：
+
+```powershell
+python -m pip install -r 'C:\workspace\fanweiya相关\requirements-mygo-r2.txt'
+```
+
+发布环境需要配置 `MYGO_UPDATER_PRIVATE_KEY`、`AWS_ACCESS_KEY_ID` 和 `AWS_SECRET_ACCESS_KEY`。执行正式发布入口：
+
+```powershell
+.\build.ps1 -Upload
+```
+
+脚本构建一次程序，调用统一发布器上传并验证当前更新文件，更新清单发布成功后自动清理该项目的 R2 历史文件，仅保留最新版。GitHub Release 同时上传本次构建的 EXE、完整更新包、更新清单和 `build\SHA256SUMS`。
 
 ---
 
