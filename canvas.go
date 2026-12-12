@@ -123,18 +123,6 @@ func (app *ViewerApp) canvasImagePoint(x, y float32) (int, int, bool) {
 	return ix, iy, true
 }
 
-func (app *ViewerApp) canvasCellAt(x, y float32) uint32 {
-	ix, iy, inside := app.canvasImagePoint(x, y)
-	if !inside {
-		return 0
-	}
-	ids := InstanceIDsAt(app.instMap, ix, iy)
-	if len(ids) == 0 {
-		return 0
-	}
-	return ids[0]
-}
-
 func (app *ViewerApp) selectCanvasCell(x, y float32) {
 	ix, iy, inside := app.canvasImagePoint(x, y)
 	if !inside {

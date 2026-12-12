@@ -117,7 +117,7 @@ go build -ldflags "-s -w -H windowsgui" -o "CellMaskViewer.exe" .
 
 ### 发布更新
 
-发布机需要 Go、MyGo CLI、rsrc 与 Python，确保 `mygo` 命令位于 `PATH`，并安装统一发布器的依赖：
+发布机需要 Go、MyGo CLI 与 Python，确保 `mygo` 命令位于 `PATH`，并安装统一发布器的依赖：
 
 ```powershell
 python -m pip install -r 'C:\workspace\fanweiya相关\requirements-mygo-r2.txt'

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -149,8 +150,22 @@ func GoldenRatioColor(id uint32, seed uint32) color.RGBA {
 	}
 }
 
-// RenderInstances generates an RGBA image from the InstanceMap with configured options and optional base image.
+func validateRenderInput(m *InstanceMap, opts RenderOptions) {
+	maxInt := int(^uint(0) >> 1)
+	if m == nil || m.Width <= 0 || m.Height <= 0 || m.Width > maxInt/4/m.Height {
+		panic("实例图尺寸无效或图像内存大小超出整数范围")
+	}
+	if !m.Sparse && len(m.Instances) == 0 && len(m.Labels) != m.Width*m.Height {
+		panic(fmt.Sprintf("标签数量与实例图尺寸不符：%d，尺寸=%dx%d", len(m.Labels), m.Width, m.Height))
+	}
+	if opts.Mode < ModeFill || opts.Mode > ModeBoth || opts.ColorMode < ColorPerInstance || opts.ColorMode > ColorUniform || math.IsNaN(opts.Opacity) || math.IsInf(opts.Opacity, 0) || opts.Opacity < 0 || opts.Opacity > 1 || opts.StrokeWidth < 0 || opts.StrokeWidth > 2 {
+		panic(fmt.Sprintf("实例渲染参数无效：模式=%d，颜色=%d，透明度=%g，描边=%d", opts.Mode, opts.ColorMode, opts.Opacity, opts.StrokeWidth))
+	}
+}
+
+// RenderInstances 根据显示设置合成实例图与底图。
 func RenderInstances(m *InstanceMap, opts RenderOptions, baseImg image.Image) *image.RGBA {
+	validateRenderInput(m, opts)
 	if m.Sparse {
 		return RenderViewport(m, opts, baseImg, ViewportSpec{Width: m.Width, Height: m.Height, Scale: 1})
 	}

@@ -1,8 +1,10 @@
 package main
 
 import (
+	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"math"
 	"sort"
 )
@@ -13,13 +15,25 @@ type ViewportSpec struct {
 }
 
 func (v ViewportSpec) sourceBounds() image.Rectangle {
+	v.validate()
 	return image.Rect(int(math.Floor(-v.OffsetX/v.Scale)), int(math.Floor(-v.OffsetY/v.Scale)), int(math.Ceil((float64(v.Width)-v.OffsetX)/v.Scale)), int(math.Ceil((float64(v.Height)-v.OffsetY)/v.Scale)))
 }
 
-func RenderViewport(m *InstanceMap, opts RenderOptions, base image.Image, v ViewportSpec) *image.RGBA {
-	if v.Width <= 0 || v.Height <= 0 || v.Scale <= 0 {
-		panic("invalid viewport dimensions or scale")
+func (v ViewportSpec) validate() {
+	maxInt := int(^uint(0) >> 1)
+	if v.Width <= 0 || v.Height <= 0 || v.Width > maxInt/4/v.Height || math.IsNaN(v.Scale) || math.IsInf(v.Scale, 0) || v.Scale <= 0 || math.IsNaN(v.OffsetX) || math.IsInf(v.OffsetX, 0) || math.IsNaN(v.OffsetY) || math.IsInf(v.OffsetY, 0) {
+		panic(fmt.Sprintf("视口参数无效：尺寸=%dx%d，缩放=%g，位置=%g,%g", v.Width, v.Height, v.Scale, v.OffsetX, v.OffsetY))
 	}
+	for _, value := range []float64{-v.OffsetX / v.Scale, -v.OffsetY / v.Scale, (float64(v.Width) - v.OffsetX) / v.Scale, (float64(v.Height) - v.OffsetY) / v.Scale} {
+		if math.IsInf(value, 0) || value <= -float64(maxInt) || value >= float64(maxInt) {
+			panic(fmt.Sprintf("视口源坐标超出整数范围：%g", value))
+		}
+	}
+}
+
+func RenderViewport(m *InstanceMap, opts RenderOptions, base image.Image, v ViewportSpec) *image.RGBA {
+	v.validate()
+	validateRenderInput(m, opts)
 	out := image.NewRGBA(image.Rect(0, 0, v.Width, v.Height))
 	var region image.Image
 	var regionRect image.Rectangle
@@ -65,13 +79,35 @@ func RenderViewport(m *InstanceMap, opts RenderOptions, base image.Image, v View
 		return out
 	}
 	if !m.Sparse {
-		full := RenderInstances(m, opts, base)
+		bounds := image.Rect(0, 0, m.Width, m.Height)
+		source := v.sourceBounds().Inset(-2).Intersect(bounds)
+		if source.Empty() {
+			return out
+		}
+		window := m
+		windowBase := base
+		if len(m.Instances) == 0 && source != bounds {
+			window = &InstanceMap{Width: source.Dx(), Height: source.Dy(), TotalCells: m.TotalCells}
+			window.Labels = make([]uint32, window.Width*window.Height)
+			for y := 0; y < window.Height; y++ {
+				start := (source.Min.Y+y)*m.Width + source.Min.X
+				copy(window.Labels[y*window.Width:(y+1)*window.Width], m.Labels[start:start+window.Width])
+			}
+			if base != nil {
+				crop := image.NewRGBA(image.Rect(0, 0, window.Width, window.Height))
+				draw.Draw(crop, crop.Bounds(), base, base.Bounds().Min.Add(source.Min), draw.Src)
+				windowBase = crop
+			}
+		} else {
+			source = bounds
+		}
+		full := RenderInstances(window, opts, windowBase)
 		for y := 0; y < v.Height; y++ {
 			sy := int(math.Floor((float64(y) + 0.5 - v.OffsetY) / v.Scale))
 			for x := 0; x < v.Width; x++ {
 				sx := int(math.Floor((float64(x) + 0.5 - v.OffsetX) / v.Scale))
-				if image.Pt(sx, sy).In(full.Bounds()) {
-					out.SetRGBA(x, y, full.RGBAAt(sx, sy))
+				if image.Pt(sx, sy).In(source) {
+					out.SetRGBA(x, y, full.RGBAAt(sx-source.Min.X, sy-source.Min.Y))
 				}
 			}
 		}
