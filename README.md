@@ -38,19 +38,19 @@ The viewer searches the mask folder, its `labelme` subfolder and the parent fold
 | `B2_02_count_FL1_multimasks.tif` | `B2_02_source_FL1.jpg` | `B2_02_source_FL1_src.jpg` |
 | `B2_02_count_BF_mask.tif` | `B2_02_source_BF.jpg` | `B2_02_source_BF_src.jpg` |
 
-Other filenames use the stem without the mask suffix. If there is no match, the viewer shows the mask alone. Drop a JPG or PNG into the window or select **底图** to load the source manually. The source defines the canvas size and must contain every mask at its recorded coordinates.
+For other filenames, the viewer removes the mask suffix and searches for the matching stem. If it finds no match, it shows the mask alone. Drop a JPG or PNG into the window or use the source image picker to load it manually. The source defines the canvas size and must contain every mask at its recorded coordinates.
 
 ## Inspect and export
 
 | Control | Action |
 | --- | --- |
 | Left click / Esc | Select a cell or clear the selection |
-| 上一个 / 下一个 | Step through IDs and center the selected cell |
+| Previous / Next | Step through IDs and center the selected cell |
 | Left or middle drag | Pan, even when the image fits in the window |
 | Mouse wheel / 0 | Zoom around the pointer or fit the field to the window |
 | B / M | Toggle the source image or mask independently |
-| 只显示轮廓 / 半透明填充 / 填充加轮廓 | Show outlines, translucent fills or both |
-| 打乱调色板 | Change the colors if nearby cells look alike |
+| Mask display mode | Show outlines, translucent fills or both |
+| Shuffle palette | Change the colors if nearby cells look alike |
 
 Instance 0 is transparent. The viewer spaces hues by the golden ratio. Adjust opacity and choose one- or two-pixel outlines to inspect faint edges. The measurement panel shows the ID, pixel area, bounding rectangle, width, height and centroid. A PNG export uses the visible layers at full resolution and leaves out selection highlights and boxes.
 
