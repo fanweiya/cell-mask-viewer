@@ -1,145 +1,81 @@
-<p align="center">
-  <img src="resources/icon.png" width="128" alt="CellMaskViewer">
-</p>
+<div align="center">
 
-<h1 align="center">CellMaskViewer</h1>
+<img src="resources/icon.png" width="96" height="96" alt="CellMaskViewer">
 
-<p align="center">基于 Go 语言与 MyGo 原生界面构建的生物显微与细胞分割 TIFF 掩码可视化工具。</p>
+# CellMaskViewer
 
----
+**Inspect cell masks over the original microscopy image.**<br>
+Trace overlapping cells, check their boundaries and measure each instance in pixels.
 
-## 解决的问题
+[![Release](https://img.shields.io/github/v/release/fanweiya/cell-mask-viewer?color=2563eb)](https://github.com/fanweiya/cell-mask-viewer/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/fanweiya/cell-mask-viewer/total)](https://github.com/fanweiya/cell-mask-viewer/releases)
+[![Stars](https://img.shields.io/github/stars/fanweiya/cell-mask-viewer?style=flat)](https://github.com/fanweiya/cell-mask-viewer/stargazers)
+[![CI](https://img.shields.io/github/actions/workflow/status/fanweiya/cell-mask-viewer/ci.yml?branch=main&label=CI)](https://github.com/fanweiya/cell-mask-viewer/actions/workflows/ci.yml)
+<br>
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4)](https://github.com/fanweiya/cell-mask-viewer/releases/latest)
+[![Go](https://img.shields.io/github/go-mod/go-version/fanweiya/cell-mask-viewer?logo=go&logoColor=white)](go.mod)
+[![License](https://img.shields.io/badge/license-MIT-15803d)](LICENSE)
 
-在细胞分割、汇合度计算、类器官培育等算法分析输出中，分割掩码通常采用 TIFF 容器存储。常见的图像软件面对此类文件时存在明显问题：
+**English** · [简体中文](README.zh-CN.md) &nbsp; | &nbsp; [Download for Windows](https://github.com/fanweiya/cell-mask-viewer/releases/latest/download/CellMaskViewer.exe) · [Sample files](testdata/) · [Changelog](CHANGELOG.md)
 
-- 常规图片查看器将 16 位整型数据（uint16）按常规灰度显示，由于细胞实例编号（如 1 到 1500）远低于 16 位上限（65535），画面呈现全黑状态，无法分辨实例。
-- 传统工具不识别多页 TIFF 中的局部裁剪掩码以及 TIFF Tag 270（ImageDescription）存储的 JSON 元数据包围盒偏移量（`[tx, ty, bx, by]`），导致多页文件无法重组还原为完整视野。
-- 难以直接将掩码与同级目录的明场（BF）或荧光（FL）原始图像叠加对比。
+</div>
 
-CellMaskViewer 专为生物显微与深度学习分割设计，无需安装任何额外运行环境，双击即可运行，直接拖入掩码文件即可完成高对比度伪彩着色与轮廓查看。
+## Try an overlapping mask
 
----
+1. Run **CellMaskViewer.exe** on Windows x64. The viewer runs as a standalone application.
+2. Download the [sample mask](testdata/overlap/b6_mask.tif) and [matching image](testdata/overlap/labelme/b6.jpg). Keep the JPEG beside the TIFF or in a `labelme` subfolder.
+3. Drop the TIFF onto the window. Press **B** to toggle the original image and **M** to toggle the mask.
+4. Hover over an overlap to see all instance IDs. Click repeatedly at that point to select each cell and compare its area, bounding box and centroid.
 
-## 核心特性
+The [sample dataset](testdata/README.md) contains 102 instances in this field. Each page stores a separate mask, so a cell behind another one can still be selected and measured.
 
-### 1. 直接拖拽即看
-将 `_multimasks.tif` 或 `_mask.tif` 掩码文件拖入窗口，程序会显示着色结果，并依次在掩码所在目录、`labelme` 子目录和上级目录中查找底图。
+## Match masks to source images
 
-- 对于 `_count_BF` 和 `_count_FL1`、`_count_FL2` 等通道的掩码，程序只匹配相同视野、相同通道的原图。例如，打开 `B2_02_count_FL1_multimasks.tif` 时，每个目录中优先查找 `B2_02_source_FL1.jpg`，其次查找 `B2_02_source_FL1_src.jpg`。找不到原图时只显示掩码。
-- 其他掩码仍按去除掩码后缀的文件名查找原图。也可以通过「底图」按钮或拖入 JPG/PNG 手动加载。
+The viewer searches the mask folder, its `labelme` subfolder and the parent folder, in that order. For brightfield and fluorescence counts it matches both the field and the channel.
 
-完整画布采用原图尺寸，所有实例保留 TIFF 记录的像素坐标。尺寸无法包含全部掩码的底图会显示错误提示。
+| Mask | First choice | Second choice |
+| --- | --- | --- |
+| `B2_02_count_FL1_multimasks.tif` | `B2_02_source_FL1.jpg` | `B2_02_source_FL1_src.jpg` |
+| `B2_02_count_BF_mask.tif` | `B2_02_source_BF.jpg` | `B2_02_source_BF_src.jpg` |
 
-### 2. 黄金分割 HSV 伪彩着色
-- 实例背景 ID = 0 渲染为完全透明。
-- 各细胞实例编号采用黄金分割比例离散算法计算色相：
-  $$H = \text{fmod}(k \times 0.618033988749895, 1.0)$$
-  相邻编号的细胞在色相环上跨度极大，彻底避免相邻细胞颜色粘连难以分辨。
+Other filenames use the stem without the mask suffix. If there is no match, the viewer shows the mask alone. Drop a JPG or PNG into the window or select **底图** to load the source manually. The source defines the canvas size and must contain every mask at its recorded coordinates.
 
-### 3. 三种主流显示模式与描边控制
-- **只显示轮廓（ModeOutline）**：通过边缘提取算法，仅保留细胞 1 像素或 2 像素的外轮廓线，内部完全透明。符合数字病理与显微分析的主流查看习惯，完全不遮挡细胞内部细节。
-- **原始实例轮廓**：多页 TIFF 的每个实例保存完整原始 mask，先绘制全部填充，再分别绘制各实例边缘，重叠对象保留各自的完整边界。
-- **半透明填充（ModeFill）**：各个细胞实例以独立伪彩半透明覆盖。
-- **填充加轮廓（ModeBoth）**：内部以低透明度填充，外边缘以完全不透明的线条进行强化。
-- **线条宽度调节**：支持 1 像素与 2 像素描边宽度实时切换。
+## Inspect and export
 
-### 4. 底图、掩码显隐与调色板
-- **独立显隐**：按 `B` 切换底图，按 `M` 切换掩码。隐藏底图可在深色背景上查看掩码，隐藏掩码可单独查看底图。切换时保留当前缩放、位置和选中实例。导出 PNG 使用当前两个开关的状态。
-- **打乱调色板**：遇到相邻细胞伪彩色相接近的情况时，点击即可重新计算色相分布，快速提升视觉对比效果。
-
-### 5. 交互式实例选中与形态学测量面板
-- **点击选中与定位框**：单击任意细胞实例即可选中，持续显示带白色衬线的蓝色选中框与实例编号；按 Esc 取消选中。定位框仅用于界面显示，导出图片保留原始渲染结果。
-- **重叠对象选择**：悬停显示该位置全部实例编号，在同一位置重复单击即可依次选择；选中对象显示完整原始 mask 和轮廓。界面高亮和定位框仅用于查看，导出使用未选中的完整掩码渲染。
-- **形态学参数统计**：即时读取并呈现选中细胞的实例编号、像素面积、外接矩形范围、外接宽度与高度、形心空间坐标。
-- **原始实例测量**：多页 TIFF 的面积、外接矩形和质心使用各自原始 mask 计算；被其他实例覆盖的对象仍可测量及逐个浏览。单页标签图按文件中实际保存的标签计算。
-- **逐实例巡检遍历**：点击「上一个」与「下一个」按钮按编号切换，画布自动将目标细胞移至中央。
-- **自由浏览**：按住鼠标左键或中键即可拖动，图片小于窗口时也可自由移动。兼容空格加左键拖动，滚轮围绕光标缩放，按 0 恢复完整视野。
-- **悬停坐标跟踪**：指针在视口移动时，实时追踪当前像素绝对坐标与所在实例编号。
-
-### 6. 格式全兼容
-- **单页全图矩阵（Single-Page Label Matrix）**：兼容细胞数量超过 255 时的 uint16 / uint32 单页大图格式，内置流式 zlib 解码器，高效解压 Strip 分条数据。
-- **多页局部裁剪掩码（Multi-Page Cropped Masks）**：支持每实例一页的 uint8 格式，页数没有 255 的限制，自动读取 Tag 270 元数据中的包围盒坐标与 `image_shape`，准确还原至完整画布。
-- **超大拼接图**：超过 16777216 像素的画布使用连续前景行段保存实例数据，单页标签图逐行解压。显示图仅包含当前窗口及少量平移缓冲，原始坐标、分类值与实例轮廓完整保留。大尺寸底图通过 Windows 图像解码器读取可见区域，PNG 按原尺寸分段导出。
-
-### 7. 自动更新
-用户在工具栏点击「检查更新」，程序从 Cloudflare R2 官方发布地址读取更新清单和安装包。MyGo 使用系统及环境代理设置下载文件，校验文件大小和 Ed25519 签名后安装更新。GitHub Release 同时提供手动下载。
-
-### 8. 系统托盘常驻与后台运行
-参考 SnapBridge 的系统托盘机制：
-- 启动后自动在 Windows 任务栏通知区创建专属图标。
-- 点击窗口右上角关闭按钮时自动隐藏至托盘后台，避免重复启动。
-- 托盘右键菜单提供：显示/隐藏主窗口、快速打开文件、打乱调色板、切换掩码显隐、实时切换三种渲染模式、检查更新与完全退出。
-
----
-
-## 界面操作与控制
-
-| 控件 / 按钮 | 作用说明 |
+| Control | Action |
 | --- | --- |
-| **打开文件** | 弹出文件选择对话框，可选择 `.tif`、`.tiff` 掩码或 `.jpg`、`.png` 原图 |
-| **文件直接拖拽** | 将文件从资源管理器直接拖入窗口任意区域即可加载 |
-| **填充加轮廓** | 切换为半透明内部填充加边缘高亮模式 |
-| **半透明填充** | 切换为半透明颜色填充模式 |
-| **只显示轮廓** | 切换为边缘轮廓模式，内部透明 |
-| **底图** | 选择或更换底图，成功加载后自动显示 |
-| **底图显示 / 底图隐藏** | 按 `B` 或点击切换底图，保留掩码状态。未加载底图时显示「无底图」 |
-| **掩码显示 / 掩码隐藏** | 按 `M` 或点击切换掩码，保留底图状态 |
-| **打乱调色板** | 重新计算伪彩色相偏移，增强相邻实例对比 |
-| **描边: 1像素 / 2像素** | 切换轮廓线条的绘制宽度 |
-| **透明度滑动条** | 连续调节掩码颜色图层的透明度（0.1 ~ 1.0） |
-| **100% / 50% / 25%** | 缩放显示比例，快速适应大视野图像 |
-| **◀ 上一个 / 下一个 ▶** | 按实例编号在全部细胞之间顺序遍历巡检 |
-| **实例测量信息条** | 显示选中实例的编号、像素面积、尺寸、外接矩形与形心坐标 |
-| **鼠标左键点击** | 在图像上点击细胞即可选中并高亮显示 |
-| **检查更新** | 触发自动更新检测流程 |
-| **系统托盘图标** | 右键展开菜单，支持快速切模式、显隐窗口与完全退出 |
+| Left click / Esc | Select a cell or clear the selection |
+| 上一个 / 下一个 | Step through IDs and center the selected cell |
+| Left or middle drag | Pan, even when the image fits in the window |
+| Mouse wheel / 0 | Zoom around the pointer or fit the field to the window |
+| B / M | Toggle the source image or mask independently |
+| 只显示轮廓 / 半透明填充 / 填充加轮廓 | Show outlines, translucent fills or both |
+| 打乱调色板 | Change the colors if nearby cells look alike |
 
----
+Instance 0 is transparent. The viewer spaces hues by the golden ratio. Adjust opacity and choose one- or two-pixel outlines to inspect faint edges. The measurement panel shows the ID, pixel area, bounding rectangle, width, height and centroid. A PNG export uses the visible layers at full resolution and leaves out selection highlights and boxes.
 
-## 源码结构
+## TIFF formats
 
-- [main.go](main.go)：程序入口与 MyGo 原生桌面窗口布局、控件响应与拖拽事件监听。
-- [tiff_reader.go](tiff_reader.go)：基于 `github.com/google/tiff` 与标准库 `compress/zlib` 的多格式 TIFF 解码器。
-- [color_lut.go](color_lut.go)：黄金分割 HSV 调色板、4-邻域边缘提取与 RGBA 混合渲染器。
-- [mygo.json](mygo.json)：应用版本、更新地址与更新签名公钥。
-- [resources/icon.ico](resources/icon.ico) / [resources/icon.png](resources/icon.png)：专属显微细胞应用图标。
+| Layout | How it is interpreted |
+| --- | --- |
+| Single-page `uint16` or `uint32` label image | Pixel values identify instances. Measurements use the labels present in the image. |
+| Cropped `uint8` masks, one per page | TIFF tag 270 (`ImageDescription`) holds the crop bounds and optional `image_shape`. Each original mask retains its own contour and area. |
 
----
+Above 16,777,216 pixels, the viewer stores foreground runs by row and renders the visible area with a small margin for panning. It decodes single-page labels row by row and exports large PNGs in sections.
 
-## 编译与构建
+## Updates and development
 
-本工具为纯 Go 语言编写，不依赖 CGO 环境，可在任意配备 Go 1.27+ 的机器上完成编译。
+Closing the window keeps the app in the notification area. Use the tray menu to reopen it, change display modes, check for updates or quit. The updater verifies the package size and Ed25519 signature. [Releases](https://github.com/fanweiya/cell-mask-viewer/releases) also provides manual downloads.
 
-运行目录下的 [build.ps1](build.ps1) 即可生成嵌入图标的 Windows 独立可执行文件：
+For a local build, use Windows x64 and the Go version in [go.mod](go.mod). The tests use the images in [testdata](testdata/).
 
 ```powershell
-.\build.ps1
+go test -count=1 ./...
+go build -trimpath -ldflags "-s -w -H windowsgui" -o CellMaskViewer.exe .
 ```
 
-也可以直接执行标准构建指令：
+[main.go](main.go) handles the MyGo window, [tiff_reader.go](tiff_reader.go) reads masks and [color_lut.go](color_lut.go) renders colors and edges. Maintainers use [build.ps1](build.ps1) with the MyGo CLI and a signing key to produce signed packages. The `-Upload` option requires the release environment.
 
-```cmd
-go build -ldflags "-s -w -H windowsgui" -o "CellMaskViewer.exe" .
-```
+## License
 
-### 发布更新
-
-发布机需要 Go、MyGo CLI 与 Python，确保 `mygo` 命令位于 `PATH`，并安装统一发布器的依赖：
-
-```powershell
-python -m pip install -r 'C:\workspace\fanweiya相关\requirements-mygo-r2.txt'
-```
-
-发布环境需要配置 `MYGO_UPDATER_PRIVATE_KEY`、`AWS_ACCESS_KEY_ID` 和 `AWS_SECRET_ACCESS_KEY`。执行正式发布入口：
-
-```powershell
-.\build.ps1 -Upload
-```
-
-脚本构建一次程序，调用统一发布器上传并验证当前更新文件，更新清单发布成功后自动清理该项目的 R2 历史文件，仅保留最新版。GitHub Release 同时上传本次构建的 EXE、完整更新包、更新清单和 `build\windows-amd64\SHA256SUMS`。
-
----
-
-## 开源协议
-
-MIT License
+[MIT](LICENSE)
