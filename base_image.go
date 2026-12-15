@@ -93,6 +93,21 @@ func maskWithBaseImage(m *InstanceMap, img image.Image) (*InstanceMap, error) {
 	return &resized, nil
 }
 
+func (app *ViewerApp) visibleBaseImage() image.Image {
+	if app.baseHidden {
+		return nil
+	}
+	return app.baseImage
+}
+
+func (app *ViewerApp) toggleBaseImage() {
+	if app.baseImage == nil {
+		return
+	}
+	app.baseHidden = !app.baseHidden
+	app.refreshRender()
+}
+
 func (app *ViewerApp) setBaseImage(path string) error {
 	img, err := readBaseImage(path)
 	if err != nil {
@@ -114,6 +129,7 @@ func (app *ViewerApp) setBaseImage(path string) error {
 	}
 	app.instMap = instMap
 	app.baseImage = img
+	app.baseHidden = false
 	app.updateMaskStatus()
 	app.statusText += " | 底图: " + filepath.Base(path)
 	return nil

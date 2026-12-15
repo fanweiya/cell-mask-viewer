@@ -25,7 +25,7 @@ import (
 //go:embed resources/icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.17"
+const appVersion = "0.1.18"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -48,6 +48,7 @@ type ViewerApp struct {
 	seedHistory        []uint32
 	instMap            *InstanceMap
 	baseImage          image.Image
+	baseHidden         bool
 	renderedRGBA       *image.RGBA
 	rendered           *ui.Bitmap
 	viewportBase       *image.RGBA
@@ -263,7 +264,7 @@ func (app *ViewerApp) refreshSelectionRender() {
 	if app.renderedRGBA != nil {
 		display := app.renderedRGBA
 		if app.selectedID != 0 && app.maskVisible {
-			display = RenderInstances(app.instMap, app.renderOptions(app.selectedID), app.baseImage)
+			display = RenderInstances(app.instMap, app.renderOptions(app.selectedID), app.visibleBaseImage())
 		}
 		app.rendered = ui.NewBitmap(display).Pixelated()
 	}
@@ -284,7 +285,7 @@ func (app *ViewerApp) refreshRender() {
 		app.invalidateCanvas()
 		return
 	}
-	rgba := RenderInstances(app.instMap, app.renderOptions(0), app.baseImage)
+	rgba := RenderInstances(app.instMap, app.renderOptions(0), app.visibleBaseImage())
 	app.renderedRGBA = rgba
 	app.refreshSelectionRender()
 }
@@ -316,6 +317,7 @@ func (app *ViewerApp) loadMask(path string) {
 		}
 	}
 	app.baseImage = nil
+	app.baseHidden = false
 	app.updateMaskStatus()
 	basePath, err := findBaseImage(path)
 	if err != nil {
@@ -551,6 +553,13 @@ func (app *ViewerApp) openBaseImageDialog() {
 	app.loadBaseImage(paths[0])
 }
 
+func (app *ViewerApp) exportImage() image.Image {
+	if app.instMap.Sparse {
+		return &renderedExport{m: app.instMap, opts: app.renderOptions(0), base: app.visibleBaseImage()}
+	}
+	return app.renderedRGBA
+}
+
 func (app *ViewerApp) exportPNG() {
 	if app.instMap == nil {
 		app.statusText = "当前无渲染结果可导出"
@@ -592,11 +601,7 @@ func (app *ViewerApp) exportPNG() {
 	}
 	defer outFile.Close()
 
-	exportImage := image.Image(app.renderedRGBA)
-	if app.instMap.Sparse {
-		exportImage = &renderedExport{m: app.instMap, opts: app.renderOptions(0), base: app.baseImage}
-	}
-	if err := png.Encode(outFile, exportImage); err != nil {
+	if err := png.Encode(outFile, app.exportImage()); err != nil {
 		app.statusText = fmt.Sprintf("保存 PNG 失败: %v", err)
 	} else {
 		app.statusText = fmt.Sprintf("已成功导出图像: %s", filepath.Base(savePath))
@@ -712,6 +717,9 @@ func (app *ViewerApp) view(c *ui.Context) {
 			app.maskVisible = !app.maskVisible
 			app.refreshRender()
 		}
+		if c.Shortcut(0, ui.KeyB) && !c.ShortcutRepeated() {
+			app.toggleBaseImage()
+		}
 		if c.Shortcut(ui.Ctrl, ui.KeyZ) {
 			if len(app.seedHistory) > 0 {
 				app.colorSeed = app.seedHistory[len(app.seedHistory)-1]
@@ -738,7 +746,7 @@ func (app *ViewerApp) view(c *ui.Context) {
 			app.toolbarButton(c, theme, "export", "导出", "导出当前视图为 PNG", lucide.FileDown(), func() {
 				app.exportPNG()
 			}, nui.ButtonOptions{}, "CmdOrCtrl", "E")
-			app.toolbarButton(c, theme, "base", "底图", "选择底层明场图像作为背景", lucide.ImagePlus(), func() {
+			app.toolbarButton(c, theme, "base", "底图", "选择或更换底图", lucide.ImagePlus(), func() {
 				app.openBaseImageDialog()
 			}, nui.ButtonOptions{})
 
@@ -756,18 +764,6 @@ func (app *ViewerApp) view(c *ui.Context) {
 			}).Width(132)
 			nui.Tooltip(c.Key("display-mode-tooltip"), theme, modeControl, "切换掩码显示模式", nui.TooltipOptions{})
 
-			app.toolbarButton(c, theme, "zoom-in", "放大", "放大视图", lucide.ZoomIn(), func() {
-				app.zoomIn()
-			}, nui.ButtonOptions{}, "=")
-			app.toolbarButton(c, theme, "zoom-out", "缩小", "缩小视图", lucide.ZoomOut(), func() {
-				app.zoomOut()
-			}, nui.ButtonOptions{}, "-")
-			app.toolbarButton(c, theme, "fit", "适应窗口", "缩放适应窗口", lucide.Maximize(), func() {
-				app.fitWindow()
-			}, nui.ButtonOptions{}, "CmdOrCtrl", "0")
-
-			nui.Separator(c.Key("toolbar-separator-two"), theme, nui.SeparatorOptions{Vertical: true, Size: nui.XS})
-
 			maskLabel := "掩码显示"
 			maskIcon := lucide.Eye()
 			if !app.maskVisible {
@@ -778,6 +774,27 @@ func (app *ViewerApp) view(c *ui.Context) {
 				app.maskVisible = !app.maskVisible
 				app.refreshRender()
 			}, nui.ButtonOptions{Active: app.maskVisible, ActiveColor: nui.Success}, "M")
+
+			baseLabel, baseIcon, baseTip := "底图显示", lucide.Eye(), "隐藏底图"
+			if app.baseImage == nil {
+				baseLabel, baseIcon, baseTip = "无底图", lucide.EyeOff(), "点击「底图」选择图片"
+			} else if app.baseHidden {
+				baseLabel, baseIcon, baseTip = "底图隐藏", lucide.EyeOff(), "显示底图"
+			}
+			app.toolbarButton(c, theme, "base-visibility", baseLabel, baseTip, baseIcon, app.toggleBaseImage,
+				nui.ButtonOptions{Disabled: app.baseImage == nil, Active: app.visibleBaseImage() != nil, ActiveColor: nui.Success}, "B")
+
+			nui.Separator(c.Key("toolbar-separator-two"), theme, nui.SeparatorOptions{Vertical: true, Size: nui.XS})
+
+			app.toolbarButton(c, theme, "zoom-in", "放大", "放大视图", lucide.ZoomIn(), func() {
+				app.zoomIn()
+			}, nui.ButtonOptions{}, "=")
+			app.toolbarButton(c, theme, "zoom-out", "缩小", "缩小视图", lucide.ZoomOut(), func() {
+				app.zoomOut()
+			}, nui.ButtonOptions{}, "-")
+			app.toolbarButton(c, theme, "fit", "适应窗口", "缩放适应窗口", lucide.Maximize(), func() {
+				app.fitWindow()
+			}, nui.ButtonOptions{}, "CmdOrCtrl", "0")
 
 			app.toolbarButton(c, theme, "zoom-100", "100%", "100% 原始比例", lucide.Scan(), func() {
 				app.setZoomAt(1, app.canvasViewport.W/2, app.canvasViewport.H/2)
@@ -997,6 +1014,7 @@ func (app *ViewerApp) renderShortcutHelp(c *ui.Context, theme nui.Theme) {
 			{"撤销配色", []string{"CmdOrCtrl", "Z"}, "回到上一次配色种子"},
 			{"打乱配色", []string{"R"}, "随机重新着色"},
 			{"掩码显隐", []string{"M"}, "切换掩码显示状态"},
+			{"底图显隐", []string{"B"}, "切换底图显示状态，保留当前掩码设置"},
 			{"取消选中", []string{"Escape"}, "清除当前高亮细胞"},
 			{"打开文件", []string{"CmdOrCtrl", "O"}, "打开掩码 TIFF 或底图"},
 			{"导出图像", []string{"CmdOrCtrl", "E"}, "导出当前渲染结果为 PNG"},

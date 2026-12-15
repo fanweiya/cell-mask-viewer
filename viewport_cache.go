@@ -19,7 +19,7 @@ func (app *ViewerApp) viewportBitmap(v ViewportSpec) *ui.Bitmap {
 			cached.OffsetX += 128
 			cached.OffsetY += 128
 		}
-		app.viewportBase = RenderViewport(app.instMap, app.renderOptions(0), app.baseImage, cached)
+		app.viewportBase = RenderViewport(app.instMap, app.renderOptions(0), app.visibleBaseImage(), cached)
 		app.viewportSpec = cached
 	}
 	if changed || app.viewportDirty || app.viewportSelected != app.selectedID {
