@@ -25,7 +25,7 @@ import (
 //go:embed resources/icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.18"
+const appVersion = "0.1.19"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
