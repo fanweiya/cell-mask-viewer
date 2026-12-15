@@ -7,8 +7,26 @@ import (
 	"image"
 	"image/color"
 	"path/filepath"
+	"slices"
 	"testing"
 )
+
+func TestBaseImageNames(t *testing.T) {
+	for _, tc := range []struct {
+		mask string
+		want []string
+	}{
+		{"B2_01_count_FL1_multimasks.tif", []string{"B2_01_source_FL1", "B2_01_source_FL1_src"}},
+		{"B2_02_count_FL1_multimasks.tif", []string{"B2_02_source_FL1", "B2_02_source_FL1_src"}},
+		{"B2_01_count_BF_multimasks.tif", []string{"B2_01_source_BF", "B2_01_source_BF_src"}},
+		{"B2_13_source_BF_mask_multimasks.tif", []string{"B2_13_source_BF"}},
+		{"B12_01_source_BF_src (13)_mask.tif", []string{"B12_01_source_BF_src (13)"}},
+	} {
+		if got := baseImageNames(tc.mask); !slices.Equal(got, tc.want) {
+			t.Errorf("%s 的底图候选名称为 %q，期望 %q", tc.mask, got, tc.want)
+		}
+	}
+}
 
 func organoidCanvasMask(t *testing.T) *InstanceMap {
 	t.Helper()

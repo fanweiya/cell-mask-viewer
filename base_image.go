@@ -5,33 +5,50 @@ import (
 	"image"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	_ "golang.org/x/image/bmp"
 	_ "golang.org/x/image/tiff"
 )
 
-func findBaseImage(maskPath string) (string, error) {
-	directory := filepath.Dir(maskPath)
+var countImagePattern = regexp.MustCompile(`(?i)^(.+)_count_(BF|FL[0-9]+)$`)
+
+func baseImageNames(maskPath string) []string {
 	name := strings.TrimSuffix(filepath.Base(maskPath), filepath.Ext(maskPath))
 	for _, suffix := range []string{"_multimasks", "_mask"} {
-		name = strings.TrimSuffix(name, suffix)
+		if strings.HasSuffix(strings.ToLower(name), suffix) {
+			name = name[:len(name)-len(suffix)]
+		}
 	}
+	// count 结果图包含已绘制的轮廓，只匹配同一视野和通道的原图。
+	if match := countImagePattern.FindStringSubmatch(name); match != nil {
+		source := match[1] + "_source_" + match[2]
+		return []string{source, source + "_src"}
+	}
+	return []string{name}
+}
+
+func findBaseImage(maskPath string) (string, error) {
+	directory := filepath.Dir(maskPath)
+	names := baseImageNames(maskPath)
 	for _, dir := range []string{directory, filepath.Join(directory, "labelme"), filepath.Dir(directory)} {
-		for _, extension := range []string{".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"} {
-			path := filepath.Join(dir, name+extension)
-			if strings.EqualFold(filepath.Clean(path), filepath.Clean(maskPath)) {
-				continue
-			}
-			info, err := os.Stat(longPath(path))
-			if os.IsNotExist(err) {
-				continue
-			}
-			if err != nil {
-				return "", err
-			}
-			if !info.IsDir() {
-				return path, nil
+		for _, name := range names {
+			for _, extension := range []string{".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff"} {
+				path := filepath.Join(dir, name+extension)
+				if strings.EqualFold(filepath.Clean(path), filepath.Clean(maskPath)) {
+					continue
+				}
+				info, err := os.Stat(longPath(path))
+				if os.IsNotExist(err) {
+					continue
+				}
+				if err != nil {
+					return "", err
+				}
+				if !info.IsDir() {
+					return path, nil
+				}
 			}
 		}
 	}
