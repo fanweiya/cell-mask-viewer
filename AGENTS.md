@@ -20,9 +20,7 @@
 5. **大图只算可见区域**：画布超过 16,777,216 像素时按行保存连续前景区间，
    仅绘制可见区域和少量平移缓冲；单页标签图逐行解压，
    大尺寸 PNG 分段导出，不整图驻留内存。
-6. **更新只认签名完整包**：自动更新校验文件大小和 Ed25519 签名，
-   清单与安装包走 Cloudflare R2 官方发布地址；发布成功后清理 R2 历史文件、
-   仅保留最新版。单二进制 Windows x64 分发，无需另装运行环境。
+6. **更新只用签名完整包**。从 GitHub Releases 下载清单和完整包，校验文件大小、SHA-256 和 Ed25519 签名。Windows x64 单文件分发，无需另装运行环境。
 7. **状态切换不丢上下文**：底图与掩码显隐独立控制（B / M），
    切换保留缩放、位置和选中实例；重叠处重复单击逐个选择细胞。
 
@@ -30,11 +28,16 @@
 
 - 测试：`go test -count=1 ./...`（使用 testdata 中的真实图像样本）。
 - 构建（Windows x64，先装 go.mod 指定的 Go 版本）：
-  `go build -trimpath -ldflags "-s -w -H windowsgui" -o CellMaskViewer.exe .`
-- CI 在 pull request、main 更新与手动触发时检查格式、依赖、静态分析、
-  全部测试与 Windows 编译，含 240 自托管验证路。
-- 正式签名安装包由维护者用 MyGo CLI、签名密钥与 build.ps1 生成，
-  `-Upload` 需要配置发布环境；不要在无签名密钥时改发布流程。
+  `go build -trimpath -ldflags "-s -w -H windowsgui" -o .verification/CellMaskViewer.exe .`
+- CI 检查格式、依赖、静态分析、全部测试和 Windows 编译。
+
+## 发布和跨机协作
+
+- 从 `origin/main` 同步最新提交，保留本地改动。动手前确认其他维护者的工作范围。源码归档和便携 EXE 不代表当前分支，Git 会忽略部分构建产物。
+- 常规 CI 和正式构建优先使用 GitHub 托管 Windows。只有 `windows-result.yml` 确认同一次任务明确耗尽额度、尚未分配 Runner 且未执行步骤时，才允许 `ci240-winpub-mask` 测试和构建。拉取请求、付款异常、超时、取消或测试失败均不得切换。240 不接收私钥和发布写权限。
+- 手动运行 `release.yml` 只测试打包。正式发布前核对 CI、应用版本、`mygo.json`、更新日志和已有 Release。在 `main` 当前提交推送未使用的 `vX.Y.Z` 标签。工作流通过 `./build.ps1 -ForRelease` 构建，独立的 GitHub 托管任务在 `update-signing` 环境用本项目密钥签名、验签，随后发布。说明或维护工具变更无需创建应用版本。
+- 仅使用 GitHub Releases，保留历史版本，不向 R2 上传。旧客户端若仍请求停用的更新地址，应从本仓库最新正式 Release 手动升级一次。打包其他产品前核对便携 EXE 的版本与 GitHub 附件 SHA-256，排除旧版和备份。
+- 发布后在 PowerShell 设置 `$env:MYGO_VERIFY_ROUTES='1'`，运行 `go test -count=1 -v -run '^(TestPublishedUpdateIntegrity|TestPublishedReleaseRoutes)$' .`，核验 GitHub 直连、`gh-proxy.com` 和 `gh-proxy.org` 的清单、完整包及签名。
 
 ## 成功标准（基线/护栏）
 
