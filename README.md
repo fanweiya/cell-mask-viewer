@@ -74,7 +74,9 @@ go test -count=1 ./...
 go build -trimpath -ldflags "-s -w -H windowsgui" -o CellMaskViewer.exe .
 ```
 
-[main.go](main.go) handles the MyGo window, [tiff_reader.go](tiff_reader.go) reads masks and [color_lut.go](color_lut.go) renders colors and edges. Maintainers use [build.ps1](build.ps1) with the MyGo CLI and a signing key to produce signed packages. The `-Upload` option requires the release environment.
+[main.go](main.go) handles the MyGo window, [tiff_reader.go](tiff_reader.go) reads masks and [color_lut.go](color_lut.go) renders colors and edges. Local builds need no signing key. A matching version tag runs the [release workflow](.github/workflows/release.yml). Only its signing step reads the project's Ed25519 key from the `update-signing` environment. Maintainers run `./build.ps1 -Upload` to verify the signed release and publish it to R2.
+
+Older installations receive 0.1.21 through their original update channel. After restarting, check for updates again to get releases signed with the new key.
 
 ## License
 

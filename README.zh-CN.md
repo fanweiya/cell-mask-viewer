@@ -74,7 +74,9 @@ go test -count=1 ./...
 go build -trimpath -ldflags "-s -w -H windowsgui" -o CellMaskViewer.exe .
 ```
 
-[main.go](main.go) 管理 MyGo 窗口，[tiff_reader.go](tiff_reader.go) 读取掩码，[color_lut.go](color_lut.go) 绘制颜色和轮廓。维护者使用 MyGo CLI、签名密钥与 [build.ps1](build.ps1) 生成签名安装包。`-Upload` 需要配置发布环境。
+[main.go](main.go) 管理 MyGo 窗口，[tiff_reader.go](tiff_reader.go) 读取掩码，[color_lut.go](color_lut.go) 绘制颜色和轮廓。本地构建无需私钥。推送与版本号匹配的标签后，[发布流程](.github/workflows/release.yml) 仅在签名步骤读取 `update-signing` 环境中的项目专用 Ed25519 私钥。维护者执行 `./build.ps1 -Upload` 验签并发布到 R2。
+
+旧版通过原更新地址安装 0.1.21，重启后再次检查更新，即可获取使用新密钥签名的版本。
 
 ## 许可证
 
