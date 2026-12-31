@@ -19,3 +19,5 @@
 | overlap/b6-instance-golden.json | 独立 tifffile、NumPy、SciPy 读取原始 B6 TIFF 计算 | 102 个实例的原始像素、测量和 1/2 像素四邻域轮廓期望值，包含原文件 SHA256 |
 
 测试直接读取相对路径；缺少样本会导致测试失败。
+
+32 位打包单页格式（`cell_index<<8 | cell_mask`）此处无样本文件，解码契约由 `packed_label_test.go` 的合成 TIFF 固定。

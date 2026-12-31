@@ -27,7 +27,7 @@ func (app *ViewerApp) viewportBitmap(v ViewportSpec) *ui.Bitmap {
 		if app.selectedID != 0 && app.maskVisible {
 			display = image.NewRGBA(app.viewportBase.Bounds())
 			copy(display.Pix, app.viewportBase.Pix)
-			paintViewportSelection(display, app.instMap, app.renderOptions(app.selectedID), app.viewportSpec)
+			paintViewportSelection(display, app.instMap, app.renderOptions(app.selectedID), prepareViewport(app.viewportSpec))
 		}
 		if app.rendered == nil {
 			app.rendered = ui.NewBitmap(display).Pixelated()

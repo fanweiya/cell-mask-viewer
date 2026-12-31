@@ -14,9 +14,21 @@ type ViewportSpec struct {
 	Scale, OffsetX, OffsetY float64
 }
 
-func (v ViewportSpec) sourceBounds() image.Rectangle {
+// checkedViewport 是入口一次校验并算好源矩形的视口；逐实例绘制只求交，
+// 不再对同一视口重复 validate。缓存尺寸改变时重新 prepare。
+type checkedViewport struct {
+	spec   ViewportSpec
+	source image.Rectangle
+}
+
+func prepareViewport(v ViewportSpec) checkedViewport {
 	v.validate()
-	return image.Rect(int(math.Floor(-v.OffsetX/v.Scale)), int(math.Floor(-v.OffsetY/v.Scale)), int(math.Ceil((float64(v.Width)-v.OffsetX)/v.Scale)), int(math.Ceil((float64(v.Height)-v.OffsetY)/v.Scale)))
+	source := image.Rect(int(math.Floor(-v.OffsetX/v.Scale)), int(math.Floor(-v.OffsetY/v.Scale)), int(math.Ceil((float64(v.Width)-v.OffsetX)/v.Scale)), int(math.Ceil((float64(v.Height)-v.OffsetY)/v.Scale)))
+	return checkedViewport{spec: v, source: source}
+}
+
+func (v ViewportSpec) sourceBounds() image.Rectangle {
+	return prepareViewport(v).source
 }
 
 func (v ViewportSpec) validate() {
@@ -31,8 +43,9 @@ func (v ViewportSpec) validate() {
 	}
 }
 
-func RenderViewport(m *InstanceMap, opts RenderOptions, base image.Image, v ViewportSpec) *image.RGBA {
-	v.validate()
+func RenderViewport(m *InstanceMap, opts RenderOptions, base image.Image, spec ViewportSpec) *image.RGBA {
+	checked := prepareViewport(spec)
+	v := checked.spec
 	validateRenderInput(m, opts)
 	out := image.NewRGBA(image.Rect(0, 0, v.Width, v.Height))
 	var region image.Image
@@ -41,7 +54,7 @@ func RenderViewport(m *InstanceMap, opts RenderOptions, base image.Image, v View
 		if source, ok := base.(interface {
 			ReadRegion(image.Rectangle, int, int) (*image.RGBA, error)
 		}); ok {
-			regionRect = v.sourceBounds().Intersect(base.Bounds())
+			regionRect = checked.source.Intersect(base.Bounds())
 			if !regionRect.Empty() {
 				var err error
 				region, err = source.ReadRegion(regionRect, max(1, int(math.Ceil(float64(regionRect.Dx())*min(v.Scale, 1)))), max(1, int(math.Ceil(float64(regionRect.Dy())*min(v.Scale, 1)))))
@@ -80,7 +93,7 @@ func RenderViewport(m *InstanceMap, opts RenderOptions, base image.Image, v View
 	}
 	if !m.Sparse {
 		bounds := image.Rect(0, 0, m.Width, m.Height)
-		source := v.sourceBounds().Inset(-2).Intersect(bounds)
+		source := checked.source.Inset(-2).Intersect(bounds)
 		if source.Empty() {
 			return out
 		}
@@ -113,7 +126,7 @@ func RenderViewport(m *InstanceMap, opts RenderOptions, base image.Image, v View
 		}
 		return out
 	}
-	indices := m.instancesIn(v.sourceBounds())
+	indices := m.instancesIn(checked.source)
 	alpha := uint8(math.Round(max(0, min(1, opts.Opacity)) * 255))
 	if opts.Mode == ModeBoth {
 		alpha /= 2
@@ -128,23 +141,23 @@ func RenderViewport(m *InstanceMap, opts RenderOptions, base image.Image, v View
 		for _, i := range indices {
 			c := instanceColor(m.Instances[i].ID)
 			c.A = alpha
-			paintViewportInstance(out, m.Instances[i], c, false, opts.StrokeWidth, v)
+			paintViewportInstance(out, m.Instances[i], c, false, opts.StrokeWidth, checked)
 		}
 	}
 	if opts.Mode != ModeFill {
 		for _, i := range indices {
-			paintViewportInstance(out, m.Instances[i], instanceColor(m.Instances[i].ID), true, opts.StrokeWidth, v)
+			paintViewportInstance(out, m.Instances[i], instanceColor(m.Instances[i].ID), true, opts.StrokeWidth, checked)
 		}
 	}
-	paintViewportSelection(out, m, opts, v)
+	paintViewportSelection(out, m, opts, checked)
 	return out
 }
 
-func paintViewportSelection(out *image.RGBA, m *InstanceMap, opts RenderOptions, v ViewportSpec) {
+func paintViewportSelection(out *image.RGBA, m *InstanceMap, opts RenderOptions, checked checkedViewport) {
 	if opts.SelectedID == 0 || !opts.MaskVisible {
 		return
 	}
-	for _, i := range m.instancesIn(v.sourceBounds()) {
+	for _, i := range m.instancesIn(checked.source) {
 		instance := m.Instances[i]
 		if instance.ID != opts.SelectedID {
 			continue
@@ -153,17 +166,18 @@ func paintViewportSelection(out *image.RGBA, m *InstanceMap, opts RenderOptions,
 		if opts.Mode == ModeOutline {
 			fill = color.RGBA{G: 220, B: 240, A: 80}
 		}
-		paintViewportInstance(out, instance, fill, false, opts.StrokeWidth, v)
-		paintViewportInstance(out, instance, color.RGBA{G: 255, B: 255, A: 255}, true, opts.StrokeWidth, v)
+		paintViewportInstance(out, instance, fill, false, opts.StrokeWidth, checked)
+		paintViewportInstance(out, instance, color.RGBA{G: 255, B: 255, A: 255}, true, opts.StrokeWidth, checked)
 		return
 	}
 }
 
-func paintViewportInstance(out *image.RGBA, instance InstanceMask, col color.RGBA, edges bool, stroke int, v ViewportSpec) {
+func paintViewportInstance(out *image.RGBA, instance InstanceMask, col color.RGBA, edges bool, stroke int, checked checkedViewport) {
+	v := checked.spec
 	if col.A == 0 {
 		return
 	}
-	b := instance.Bounds().Intersect(v.sourceBounds())
+	b := instance.Bounds().Intersect(checked.source)
 	if b.Empty() {
 		return
 	}
