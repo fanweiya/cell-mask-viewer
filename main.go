@@ -25,7 +25,7 @@ import (
 //go:embed resources/icon.png
 var appIconPNG []byte
 
-const appVersion = "0.1.21"
+const appVersion = "0.1.22"
 
 // ViewerConfigData stores user preferences across runs
 type ViewerConfigData struct {
@@ -1033,6 +1033,7 @@ func (app *ViewerApp) renderShortcutHelp(c *ui.Context, theme nui.Theme) {
 }
 
 func main() {
+	configureUpdates()
 	startUpdateCleanup()
 
 	app := &ViewerApp{

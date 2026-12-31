@@ -1,12 +1,12 @@
 {
   "name": "CellMaskViewer",
   "identifier": "com.fanweiya.cellmaskviewer",
-  "version": "0.1.21",
+  "version": "0.1.22",
   "icon": "resources/icon.png",
   "resourcesExclude": ["icon.ico", "icon.png"],
   "updates": {
     "publicKey": "zzJY03klR4hrjKs0j5MH8ysRheSR+g81haLGwK3ONPc=",
-    "url": "https://pub-a10cccd3a68c4c18a5d4b3937de0dffd.r2.dev/cell-mask-viewer-v2",
+    "github": "fanweiya/cell-mask-viewer",
     "deltas": 0
   },
   "out": "build"
